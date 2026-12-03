@@ -10,10 +10,11 @@
 #include "imgui_compat.h"
 #include "gfx.h"
 #include "logo_data.h"
+#include "ldn_logo_data.h"
+#include "qr_payloads_data.h"
 
 extern "C" {
 #include "app.h"
-#include "artemis.h"
 #include "seedsow.h"
 #include "carry.h"
 #include "seed7.h"
@@ -335,11 +336,11 @@ constexpr float CONTENT_H = H - BOTTOM - CONTENT_Y - 24.0f;
 constexpr float COL_GAP = 24.0f;
 constexpr float SEND_LIST_W = 1120.0f;
 
-enum Tab { TAB_SEND = 0, TAB_LIVE = 1, TAB_CONNECT = 2, TAB_LDN = 3, TAB_JS = 4, TAB_SAVE_UPDATER = 5, TAB_ARTEMIS_LOADER = 6, TAB_HOME = 7 };
-static const int TAB_COUNT = 7;
+enum Tab { TAB_SEND = 0, TAB_LIVE = 1, TAB_CONNECT = 2, TAB_LDN = 3, TAB_JS = 4, TAB_ARTEMIS_LOADER = 5, TAB_HOME = 6 };
+static const int TAB_COUNT = 6;
 enum Overlay { OV_NONE, OV_RUNNING, OV_RESULT };
 enum LiveView { LV_KBD, LV_PAD };
-enum Mode { MODE_TEXT, MODE_SCRIPT, MODE_CHAT, MODE_JS, MODE_SLE, MODE_ARTEMIS, MODE_UNKNOWN };
+enum Mode { MODE_TEXT, MODE_SCRIPT, MODE_CHAT, MODE_JS, MODE_ARTEMIS, MODE_UNKNOWN };
 
 NWindow *g_win = nullptr;
 Framebuffer g_fb;
@@ -382,11 +383,10 @@ Rect g_tab_rects[8];
 
 static int  g_home_sel = 0;
 static unsigned g_pre_seen = 0;
-static int  g_pre_modal = 0;      /* 1 LDN, 2 JS(net), 3 Seedsow(net), 4 Save Updater */
+static int  g_pre_modal = 0;      /* 1 LDN, 2 JS(net), 3 Seedsow(net) */
 static int  g_pre_guide_doc = -1; /* HELP_DOCS index the popup's "open guide" button jumps to */
 static bool g_usb_modal = false;
-static bool g_art_confirm = false; /* Artemis "before installing" sheet is open */
-static Rect g_home_rects[7];
+static Rect g_home_rects[6];
 static Rect g_rail_rects[4];
 static Rect g_modal_close;
 static inline bool usb_link_ready(const UsbCompositeStatus *u) {
@@ -433,12 +433,15 @@ int g_js_count = 0;
 int g_js_selected = 0;
 static int g_js_finder_sel = 0;
 static Rect g_js_finder_rects[16];
-static Rect g_js_finder_scan;
-static Rect g_js_finder_connect;
+static Rect g_js_rescan_rect;    // "Rescan" chip in the finder's list header
+static Rect g_js_act_rects[3];   // the right column's stacked action buttons
+static int g_js_act = 0;         // focused action button
 int g_js_first = 0;
-int g_js_focus = COL_LIST;       // list vs the Send button
+int g_js_focus = COL_LIST;       // list vs the action column
 uint64_t g_js_refresh_at = 0;    // throttle directory listing
 uint64_t g_js_persist_armed = 0; // when a persist write was armed (0 = not armed)
+uint64_t g_js_scan_at = 0;       // when the last loader scan finished
+bool g_js_done_ack = false;      // user has moved on from the Done panel
 
 Rect g_web_rect;
 Rect g_menu_item_rects[8];
@@ -466,8 +469,8 @@ static short         g_doc_x[DOC_MAX_LINES];    // text x, px from content-left
 static unsigned char g_doc_mark[DOC_MAX_LINES]; // 0 none, 1 bullet dot, 2 quote bar
 static int g_doc_count = 0;
 static int g_doc_scroll = 0;
-static const char *HELP_DOCS[3] = {"civswitch-tutorial.md", "Seedsow-Update-Tutorial.md", "90dns-tutorial.md"};
-static const char *HELP_TITLES[3] = {"Civ 7 LDN (CivSwitch)", "Seedsow - Save Updater", "90DNS on Switch 2"};
+static const char *HELP_DOCS[4] = {"civswitch-tutorial.md", "civ7-remotejs-tutorial.md", "seedsow-artemis-tutorial.md", "90dns-tutorial.md"};
+static const char *HELP_TITLES[4] = {"Civ 7 LDN (CivSwitch)", "Civ 7 - Remote JS Loader", "Seedsow - Artemis Loader", "90DNS on Switch 2"};
 
 // Font size + weight for a block kind (also used to wrap at load time so the
 // wrap width matches what actually gets drawn).
@@ -896,7 +899,6 @@ Input poll_input() {
 // single tag we surface Script > Civ7LDN > Text.
 Mode mode_from_types(int types) {
     if (types & SEED7_TYPE_ARTEMIS) return MODE_ARTEMIS;
-    if (types & SEED7_TYPE_SLE) return MODE_SLE;
     if (types & SEED7_TYPE_JS) return MODE_JS;
     if (types & SEED7_TYPE_SCRIPT) return MODE_SCRIPT;
     if (types & SEED7_TYPE_CIV7LDN) return MODE_CHAT;
@@ -972,19 +974,17 @@ void refresh_entries(bool prefer_selected) {
 
 // ---------- shared widgets ----------
 void mode_tag(float x, float y, Mode m) {
-    const char *label = m == MODE_TEXT ? "TEXT" : m == MODE_SCRIPT ? "SCRIPT" : m == MODE_CHAT ? "CIV 7 CHAT" : m == MODE_JS ? "CIV 7 PAYLOAD" : m == MODE_SLE ? "SLE" : m == MODE_ARTEMIS ? "ARTEMIS" : "UNREADABLE";
+    const char *label = m == MODE_TEXT ? "TEXT" : m == MODE_SCRIPT ? "SCRIPT" : m == MODE_CHAT ? "CIV 7 CHAT" : m == MODE_JS ? "CIV 7 PAYLOAD" : m == MODE_ARTEMIS ? "ARTEMIS" : "UNREADABLE";
     ImU32 fg = m == MODE_TEXT ? IM_COL32(143, 193, 255, 255)
                : m == MODE_SCRIPT ? IM_COL32(126, 230, 184, 255)
                : m == MODE_CHAT ? IM_COL32(236, 210, 145, 255)
                : m == MODE_JS ? IM_COL32(196, 166, 255, 255)
-               : m == MODE_SLE ? IM_COL32(255, 198, 120, 255)
                : m == MODE_ARTEMIS ? IM_COL32(150, 220, 255, 255)
                                 : IM_COL32(255, 176, 176, 255);
     ImU32 bg = m == MODE_TEXT ? IM_COL32(47, 140, 255, 40)
                : m == MODE_SCRIPT ? IM_COL32(60, 207, 145, 38)
                : m == MODE_CHAT ? IM_COL32(217, 182, 94, 40)
                : m == MODE_JS ? IM_COL32(140, 90, 255, 38)
-               : m == MODE_SLE ? IM_COL32(255, 150, 50, 40)
                : m == MODE_ARTEMIS ? IM_COL32(60, 150, 220, 40)
                                 : IM_COL32(255, 107, 107, 38);
     ImVec2 ts = draw::text_size(23, label, true);
@@ -994,7 +994,7 @@ void mode_tag(float x, float y, Mode m) {
     draw::text_vcenter(x + 12, y + h * 0.5f, 23, fg, label, true);
 }
 float mode_tag_w(Mode m) {
-    const char *label = m == MODE_TEXT ? "TEXT" : m == MODE_SCRIPT ? "SCRIPT" : m == MODE_CHAT ? "CIV 7 CHAT" : m == MODE_JS ? "CIV 7 PAYLOAD" : m == MODE_SLE ? "SLE" : m == MODE_ARTEMIS ? "ARTEMIS" : "UNREADABLE";
+    const char *label = m == MODE_TEXT ? "TEXT" : m == MODE_SCRIPT ? "SCRIPT" : m == MODE_CHAT ? "CIV 7 CHAT" : m == MODE_JS ? "CIV 7 PAYLOAD" : m == MODE_ARTEMIS ? "ARTEMIS" : "UNREADABLE";
     return draw::text_size(23, label, true).x + 24;
 }
 ImU32 mode_icon_col(Mode m) {
@@ -1002,7 +1002,6 @@ ImU32 mode_icon_col(Mode m) {
            : m == MODE_SCRIPT ? IM_COL32(126, 230, 184, 255)
            : m == MODE_CHAT ? IM_COL32(236, 210, 145, 255)
            : m == MODE_JS ? IM_COL32(196, 166, 255, 255)
-           : m == MODE_SLE ? IM_COL32(255, 198, 120, 255)
            : m == MODE_ARTEMIS ? IM_COL32(150, 220, 255, 255)
                             : IM_COL32(255, 176, 176, 255);
 }
@@ -1014,7 +1013,6 @@ float draw_type_tags(float x, float y, int types) {
         {SEED7_TYPE_CIV7LDN, "Civ 7 LDN", IM_COL32(236, 210, 145, 255), IM_COL32(217, 182, 94, 40)},
         {SEED7_TYPE_SCRIPT, "Script", IM_COL32(126, 230, 184, 255), IM_COL32(60, 207, 145, 38)},
         {SEED7_TYPE_JS, "CIV 7 Payload", IM_COL32(196, 166, 255, 255), IM_COL32(140, 90, 255, 38)},
-        {SEED7_TYPE_SLE, "SLE", IM_COL32(255, 198, 120, 255), IM_COL32(255, 150, 50, 40)},
         {SEED7_TYPE_ARTEMIS, "Artemis Payload", IM_COL32(150, 220, 255, 255), IM_COL32(60, 150, 220, 40)},
     };
     float x0 = x;
@@ -1040,11 +1038,11 @@ float draw_type_tags(float x, float y, int types) {
     return x - x0;
 }
 float type_tags_w(int types) {
-    const char *labels[6] = {"Chat Payload", "Civ 7 LDN", "Script", "CIV 7 Payload", "SLE", "Artemis Payload"};
-    int bits[6] = {SEED7_TYPE_TEXT, SEED7_TYPE_CIV7LDN, SEED7_TYPE_SCRIPT, SEED7_TYPE_JS, SEED7_TYPE_SLE, SEED7_TYPE_ARTEMIS};
+    const char *labels[5] = {"Chat Payload", "Civ 7 LDN", "Script", "CIV 7 Payload", "Artemis Payload"};
+    int bits[5] = {SEED7_TYPE_TEXT, SEED7_TYPE_CIV7LDN, SEED7_TYPE_SCRIPT, SEED7_TYPE_JS, SEED7_TYPE_ARTEMIS};
     float w = 0;
     int n = 0;
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 5; i++)
         if (types & bits[i]) { w += draw::text_size(23, labels[i], true).x + 24 + 8; n++; }
     if (!n) w = draw::text_size(23, "UNREADABLE", true).x + 24 + 8;
     return w;
@@ -1058,6 +1056,7 @@ void toggle_switch(float x, float y, bool on) {
     draw::dl()->AddCircleFilled(ImVec2(cx, y + h / 2), r, draw::WHITE, 20);
 }
 
+static bool ldn_over_foreign_title(void);  // defined with the LDN tab below
 void draw_top(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     draw::wordmark(MARGIN, 24, 48);
 
@@ -1068,8 +1067,9 @@ void draw_top(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     bool wifi = s.ip[0] && strcmp(s.ip, "unknown") != 0 && strcmp(s.ip, "0.0.0.0") != 0;
     const char *chip_txt; ImU32 dot;
     if (g_tab == TAB_LDN) {
-        chip_txt = wifi ? "LDN ready" : "LDN unavailable";
-        dot = wifi ? draw::OK : draw::ERR;
+        bool ldn_blocked = ldn_over_foreign_title();
+        chip_txt = (!ldn_blocked && wifi) ? "LDN ready" : "LDN unavailable";
+        dot = (!ldn_blocked && wifi) ? draw::OK : draw::ERR;
     } else if (g_tab == TAB_CONNECT || g_tab == TAB_JS || g_tab == TAB_ARTEMIS_LOADER) {
         chip_txt = wifi ? "Wi-Fi connected" : "Wi-Fi off";
         dot = wifi ? draw::OK : draw::ERR;
@@ -1103,7 +1103,7 @@ void draw_bottom(const Hint *hints, int n) {
         if (!hints[i].text || !hints[i].text[0]) continue;
         list[m++] = hints[i];
     }
-    bool allow_b = g_tab != TAB_HOME && g_pre_modal == 0 && !g_usb_modal && g_overlay == OV_NONE && !g_art_confirm;
+    bool allow_b = g_tab != TAB_HOME && g_pre_modal == 0 && !g_usb_modal && g_overlay == OV_NONE;
     if (g_tab == TAB_LDN && g_ldn_modal != LM_NONE) allow_b = false;
     if (allow_b && m < 8) list[m++] = Hint{ACT_CIRCLE, "Return to Menu"};
     for (int i = 0; i < m; i++) x += draw::hint(x, y, list[i].a, list[i].text);
@@ -1281,7 +1281,6 @@ void draw_send(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
                            : m == MODE_CHAT ? "Opens Civ 7 chat with the gamepad, types each line, and sends it."
                            : m == MODE_SCRIPT ? "Replays the recorded key and button timings."
                            : m == MODE_ARTEMIS ? "Push it from the Seedsow - Artemis Loader tab."
-                           : m == MODE_SLE ? "Types each line into the Seedsow editor, then Plus, Plus, X."
                            : m == MODE_JS ? "Use the Civ 7 - Remote JS Loader tab to send this over Wi-Fi."
                                               : "This file could not be parsed.";
         draw::text_clip(x, y, 24, draw::MUTED, expl, dw - 56);
@@ -1466,18 +1465,31 @@ void draw_connect(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     (void)u;
     float lw = W - 2 * MARGIN, lx = MARGIN, ly = CONTENT_Y, lh = CONTENT_H;
     draw::panel(lx, ly, lw, lh);
-    draw::text(lx + 28, ly + 22, 26, draw::MUTED, "WEB APP", true);
-    draw::text(lx + 28, ly + 74, 36, draw::TEXT, "Open on a phone or PC", true);
+
+    // QR to the payloads repo, pinned top-right; left text is kept clear of it.
+    float qd = 246, qx = lx + lw - 28 - qd, qy = ly + 40;
+    gfx::blit_rgba(qx, qy, qd, qd, qr_payloads_rgba, qr_payloads_w, qr_payloads_h);
+    const char *qcap = "Scan for the payloads repo";
+    float qcw = draw::text_size(22, qcap, true).x;
+    draw::text(qx + (qd - qcw) / 2, qy + qd + 12, 22, draw::MUTED, qcap, true);
+
+    float tx = lx + 28, tmax = qx - 40 - tx;
+    draw::text(tx, ly + 22, 26, draw::MUTED, "WEB APP", true);
+    draw::text(tx, ly + 74, 36, draw::TEXT, "Open on a phone or PC", true);
     char url[160];
     web_url(s, url, sizeof(url));
     bool net = has_net_ip(s);
-    draw::text_clip(lx + 28, ly + 128, net ? 56 : 36,
+    draw::text_clip(tx, ly + 128, net ? 56 : 36,
                     net ? (httpd_running() ? draw::ACCENT : draw::ERR) : draw::GOLD,
-                    net ? (httpd_running() ? url : "web server offline") : url, lw - 56);
-    draw::text(lx + 28, ly + 200, 26, draw::MUTED, "The device must be on the same Wi-Fi as this Switch.");
-    draw::text(lx + 28, ly + 240, 26, draw::MUTED, "Upload .Seed7 scripts and update Seed7 from your browser.");
+                    net ? (httpd_running() ? url : "web server offline") : url, tmax);
+    draw::text_clip(tx, ly + 200, 26, draw::MUTED, "The device must be on the same Wi-Fi as this Switch.", tmax);
+    draw::text_clip(tx, ly + 240, 26, draw::MUTED, "Upload .Seed7 scripts and update Seed7 from your browser.", tmax);
 
-    g_web_rect = {lx + 28, ly + lh - 110, 380, 72};
+    // Where to get more payloads -- a bit bigger, with the QR beside it.
+    draw::text_clip(tx, ly + 322, 30, draw::TEXT, "Seed7 payloads can be found on GitHub:", tmax, true);
+    draw::text_clip(tx, ly + 364, 30, draw::ACCENT, "https://github.com/Herbrax/Seed7/tree/Payloads", tmax, true);
+
+    g_web_rect = {tx, ly + lh - 110, 380, 72};
     draw::accent_button(g_web_rect.x, g_web_rect.y, g_web_rect.w, g_web_rect.h,
                         httpd_running() ? "Stop web server" : "Start web server", true);
     char pl[64];
@@ -1862,14 +1874,17 @@ void lobby_row(const Rect &r, const LdnLobbyInfo *li, char letter, bool focus, b
     draw::text(bx + 12, r.y + (r.h - bts.y) / 2, 20, bfg, bt, true);
 }
 
-// The four-step wizard header. Returns its bottom Y.
-float stepper(float x, float y, float w, int cur, const char *sub2, const char *sub3) {
-    static const char *labels[4] = {"Find lobby", "Join", "Inject loader", "Done"};
-    const char *subs[4] = {nullptr, sub2, sub3, nullptr};
-    float gap = 10, aw = (w - 3 * gap) / 4, h = 60;
-    for (int i = 0; i < 4; i++) {
-        int n = i + 1;
-        bool cur_s = n == cur, done = n < cur;
+// The wizard header, for 2..5 steps. Draws a numbered chip per step: done
+// steps get a green check, the current one an accent ring + fill, later ones
+// stay muted. Returns its bottom Y.
+float stepper_n(float x, float y, float w, int n, const char *const *labels,
+                const char *const *subs, int cur) {
+    if (n < 2) n = 2;
+    if (n > 5) n = 5;
+    float gap = 10, aw = (w - (n - 1) * gap) / n, h = 60;
+    for (int i = 0; i < n; i++) {
+        int num = i + 1;
+        bool cur_s = num == cur, done = num < cur;
         float bx = x + i * (aw + gap);
         ImU32 fr = cur_s ? draw::ACCENT : done ? draw::OK : draw::LINE;
         ImU32 bg = cur_s ? SEL2 : draw::PANEL;
@@ -1885,13 +1900,15 @@ float stepper(float x, float y, float w, int cur, const char *sub2, const char *
             ImU32 c = cur_s ? draw::ACCENT : draw::MUTED;
             if (cur_s) draw::dl()->AddCircleFilled(ImVec2(bdx + bd / 2, bdy + bd / 2), bd / 2, draw::ACCENT, 20);
             else draw::dl()->AddCircle(ImVec2(bdx + bd / 2, bdy + bd / 2), bd / 2, c, 20, 2.0f);
-            char ns[2] = {(char)('0' + n), 0};
+            char ns[2] = {(char)('0' + num), 0};
             ImVec2 nt = draw::text_size(20, ns, true);
             draw::text(bdx + (bd - nt.x) / 2, bdy + (bd - nt.y) / 2, 20, cur_s ? draw::WHITE : c, ns, true);
         }
         ImU32 tc = cur_s ? draw::TEXT : done ? draw::OK : draw::MUTED;
-        draw::text(bdx + bd + 14, y + (h - 26) / 2, 26, tc, labels[i], true);
-        if (subs[i] && subs[i][0]) {
+        float tlx = bdx + bd + 14, subw = 0;
+        if (subs && subs[i] && subs[i][0]) subw = draw::text_size(20, subs[i]).x + 14;
+        draw::text_clip(tlx, y + (h - 26) / 2, 26, tc, labels[i], aw - (tlx - bx) - 18 - subw, true);
+        if (subw > 0) {
             ImVec2 st = draw::text_size(20, subs[i]);
             draw::text(bx + aw - 18 - st.x, y + (h - st.y) / 2, 20, draw::MUTED, subs[i]);
         }
@@ -1899,6 +1916,12 @@ float stepper(float x, float y, float w, int cur, const char *sub2, const char *
     return y + h;
 }
 
+// The LDN tab's four-step header. Returns its bottom Y.
+float stepper(float x, float y, float w, int cur, const char *sub2, const char *sub3) {
+    static const char *labels[4] = {"Find lobby", "Join", "Inject loader", "Done"};
+    const char *subs[4] = {nullptr, sub2, sub3, nullptr};
+    return stepper_n(x, y, w, 4, labels, subs, cur);
+}
 // A stacked action button. Returns its rect for hit-testing.
 Rect action(float x, float y, float w, float h, Action glyph, const char *title,
             const char *sub, bool primary, bool focus, bool danger, bool disabled) {
@@ -1943,34 +1966,133 @@ void check(float x, float y, float w, int state, const char *label, const char *
         draw::text(x + w - rt.x, y + (48 - rt.y) / 2, 24, draw::MUTED, right);
     }
 }
-}  // namespace ldnui
 
-// A single-line list row that shares the LDN/Scripts focus treatment (glow +
-// white ring on focus, accent ring on selection) so every tool draws rows the
-// same way. Optional right-hand value or badge; the A glyph is never printed
-// inside a row -- the footer already says what A does.
-void simple_row(const Rect &r, const char *title, const char *right, bool focus,
-                ImU32 right_col = draw::MUTED) {
-    ldnui::row_frame(r, focus, focus);
-    draw::text_clip(r.x + 24, r.y + (r.h - 28) / 2, 28, focus ? draw::WHITE : draw::TEXT,
-                    title, r.w - 48 - (right && right[0] ? 160 : 0), true);
-    if (right && right[0]) {
-        ImVec2 ts = draw::text_size(24, right, true);
-        draw::text(r.x + r.w - 24 - ts.x, r.y + (r.h - ts.y) / 2, 24, right_col, right, true);
+// Placeholder rows for a list that is still filling in, so a scan reads as
+// "loading" rather than "empty".
+void skeleton_rows(float x, float y, float w, int n) {
+    for (int i = 0; i < n; i++) {
+        float ry = y + i * 116;
+        draw::rect(x, ry, w, 104, draw::PANEL2, 14);
+        draw::rect(x + 20, ry + 28, 64, 64, draw::LINE, 12);
+        draw::rect(x + 104, ry + 30, 360 - i * 40, 26, draw::LINE, 6);
+        draw::rect(x + 104, ry + 66, 520 - i * 60, 18, draw::LINE, 6);
     }
 }
 
-// A full-width primary action row (used for INSTALL / Connect style buttons).
-void primary_row(const Rect &r, const char *title, bool focus, bool enabled) {
-    ImU32 bg = !enabled ? draw::PANEL2 : focus ? draw::ACCENT : IM_COL32(40, 86, 150, 255);
-    ImU32 br = focus ? draw::WHITE : enabled ? draw::ACCENT : draw::LINE;
-    if (focus) draw::dl()->AddRectFilled(ImVec2(r.x - 6, r.y - 6), ImVec2(r.x + r.w + 6, r.y + r.h + 6),
-                                         ldnui::FOCUS_GLOW, 16);
-    draw::rect(r.x, r.y, r.w, r.h, bg, 12);
-    draw::frame(r.x, r.y, r.w, r.h, br, 12, focus ? 2.6f : 1.4f);
-    ImVec2 ts = draw::text_size(28, title, true);
-    draw::text(r.x + (r.w - ts.x) / 2, r.y + (r.h - ts.y) / 2, 28, enabled ? draw::WHITE : draw::MUTED, title, true);
+// A roomy card for something found on the network (a RemoteJS loader, an
+// Artemis HTTP server) -- same shape as the LDN lobby card: letter avatar,
+// address, mono sub-line, state badge on the right.
+void net_row(const Rect &r, char letter, const char *addr, const char *sub,
+             const char *badge, ImU32 bfg, ImU32 bbg, bool focus, bool sel) {
+    row_frame(r, focus, sel);
+    float av = 64, ax = r.x + 20, ay = r.y + (r.h - av) / 2;
+    draw::rect(ax, ay, av, av, IM_COL32(47, 140, 255, 36), 14);
+    draw::frame(ax, ay, av, av, IM_COL32(47, 140, 255, 110), 14, 1.5f);
+    char ls[2] = {letter, 0};
+    ImVec2 lt = draw::text_size(30, ls, true);
+    draw::dl()->AddText(platform::font_mono, 30,
+                        ImVec2(ax + (av - lt.x) / 2, ay + (av - lt.y) / 2), draw::ACCENT, ls);
+    float bx = r.x + r.w - 20;
+    if (badge && badge[0]) {
+        ImVec2 bts = draw::text_size(20, badge, true);
+        float bw = bts.x + 24;
+        bx -= bw;
+        draw::rect(bx, r.y + (r.h - 30) / 2, bw, 30, bbg, 8);
+        draw::text(bx + 12, r.y + (r.h - bts.y) / 2, 20, bfg, badge, true);
+    }
+    float tx = ax + av + 18, tmax = bx - 20 - tx;
+    if (tmax < 120) tmax = 120;
+    draw::text_clip(tx, r.y + 24, 32, focus ? draw::WHITE : draw::TEXT, addr, tmax, true);
+    if (sub && sub[0])
+        draw::dl()->AddText(platform::font_mono, 20, ImVec2(tx, r.y + 62), draw::MUTED, sub);
 }
+
+// A numbered "set this up first" list for an empty list panel, matching the
+// LDN tab's first-run how-to.
+void howto(float x, float y, float w, const char *title, const char *lead,
+           const char *const steps[][2], int n) {
+    draw::text_clip(x, y, 44, draw::TEXT, title, w, true);
+    if (lead && lead[0]) draw::text_clip(x, y + 56, 29, draw::MUTED, lead, w);
+    for (int i = 0; i < n; i++) {
+        float ry = y + 128 + i * 86;
+        draw::text_clip(x, ry, 30, draw::TEXT, steps[i][0], w, true);
+        draw::text_clip(x + 40, ry + 38, 25, draw::MUTED, steps[i][1], w - 40);
+    }
+}
+
+// The green "it worked" block that closes out every tool. Returns the Y just
+// below the last line it drew.
+float done_block(float x, float y, float w, const char *title, const char *line,
+                 const char *b1, const char *b2) {
+    draw::dl()->AddCircleFilled(ImVec2(x + 42, y + 42), 42, IM_COL32(60, 207, 145, 40), 24);
+    ImVec2 ck = draw::text_size(44, "\xE2\x9C\x93", true);
+    draw::text(x + 42 - ck.x / 2, y + 42 - ck.y / 2, 44, draw::OK, "\xE2\x9C\x93", true);
+    draw::text_clip(x + 100, y + 8, 36, draw::OK, title, w - 100, true);
+    if (line && line[0]) draw::text_clip(x + 100, y + 54, 24, draw::MUTED, line, w - 100);
+    float cy = y + 124;
+    if (b1 && b1[0]) { draw::text_clip(x, cy, 24, draw::MUTED, b1, w); cy += 34; }
+    if (b2 && b2[0]) { draw::text_clip(x, cy, 24, draw::MUTED, b2, w); cy += 34; }
+    return cy;
+}
+
+// A slim connection strip: state dot (or spinner while busy), headline, live
+// status line, and an optional button chip on the right. Returns the chip's
+// rect so the caller can hit-test it (zero-sized when there is no chip).
+Rect conn_strip(float x, float y, float w, float h, ImU32 dot, bool spin,
+                const char *head, const char *status, Action chip_glyph, const char *chip) {
+    draw::panel(x, y, w, h);
+    float cx = x + 46, cy = y + h / 2;
+    draw::dl()->AddCircleFilled(ImVec2(cx, cy), 18, IM_COL32(255, 255, 255, 14), 20);
+    if (spin) draw::spinner(cx, cy, 13, draw::ACCENT);
+    else draw::dl()->AddCircleFilled(ImVec2(cx, cy), 8, dot, 16);
+    Rect cr{};
+    float right = x + w - 28;
+    if (chip && chip[0]) {
+        ImVec2 ts = draw::text_size(24, chip, true);
+        float cw = ts.x + 76, chh = 52;
+        cr = {right - cw, y + (h - chh) / 2, cw, chh};
+        draw::rect(cr.x, cr.y, cr.w, cr.h, draw::PANEL2, 12);
+        draw::frame(cr.x, cr.y, cr.w, cr.h, draw::LINE, 12, 1.4f);
+        draw::button(cr.x + 12, cr.y + (chh - 40) / 2, 40, chip_glyph);
+        draw::text(cr.x + 64, cr.y + (chh - ts.y) / 2, 24, draw::TEXT, chip, true);
+        right = cr.x - 20;
+    }
+    float tx = x + 76;
+    draw::text_clip(tx, y + 14, 28, draw::TEXT, head, right - tx, true);
+    if (status && status[0]) draw::text_clip(tx, y + 48, 22, draw::MUTED, status, right - tx);
+    return cr;
+}
+
+// The tail of a worker's log, newest last -- the reassurance that a long
+// multi-request job is still moving.
+void log_tail(float x, float y, float w, const char *lg, int rows) {
+    if (!lg || !lg[0] || rows < 1) return;
+    if (rows > 6) rows = 6;
+    size_t L = strlen(lg);
+    const char *tail = L > 1600 ? lg + L - 1600 : lg;
+    char copy[1664];
+    snprintf(copy, sizeof(copy), "%s", tail);
+    const char *ring[6];
+    int ri = 0, rc = 0;
+    char *p = copy;
+    while (*p) {
+        char *nl = strchr(p, '\n');
+        if (nl) *nl = '\0';
+        if (*p) {
+            ring[ri] = p;
+            ri = (ri + 1) % rows;
+            if (rc < rows) rc++;
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+    int first = (ri - rc + rows) % rows;
+    for (int i = 0; i < rc; i++) {
+        draw::text_clip(x, y, 20, draw::MUTED, ring[(first + i) % rows], w);
+        y += 24;
+    }
+}
+}  // namespace ldnui
 
 // ----- payload list helpers (Civ7LDN files from the SD card) -----
 void ldn_rebuild_payloads() {
@@ -1994,10 +2116,71 @@ void ldn_rebuild_payloads() {
     }
 }
 
+// ---- LDN availability ------------------------------------------------------
+// LDN injection borrows Civ 7's local-wireless identity, so it only works when
+// Seed7 runs either in applet mode (launched from the Album) or as a title
+// take-over of Civ 7 itself. Launched over any OTHER title, the LDN stack is
+// unavailable and the LDN tab shows a disabled notice instead of the wizard.
+//
+// Civ 7 (Sid Meier's Civilization VII, Switch) base program ID, from the eShop
+// app URL ec.nintendo.com/apps/0100C3601518C000. The Switch 2 Edition is a
+// different ID; confirm this against your own title-ID utility if unsure.
+static const u64 CIV7_PROGRAM_ID = 0x0100C3601518C000ULL;
+
+// Program (title) ID of the process Seed7 is running inside. In applet mode
+// that is the Album applet; as a title take-over it is the hosting game. Fixed
+// for the process lifetime, so it is queried once and cached.
+static u64 ldn_host_pid(void) {
+    static u64 pid = 0;
+    static bool got = false;
+    if (!got) { got = true; svcGetInfo(&pid, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0); }
+    return pid;
+}
+
+// True only when Seed7 was launched over an application that is NOT Civ 7.
+// Applet mode and running over Civ 7 both return false (LDN allowed).
+static bool ldn_over_foreign_title(void) {
+    if (appletGetAppletType() != AppletType_Application) return false;  // applet mode
+    u64 pid = ldn_host_pid();
+    return pid != 0 && pid != CIV7_PROGRAM_ID;
+}
+
 // ============================ LDN TAB =======================================
 void draw_ldn(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     (void)s; (void)u;
     using namespace ldnui;
+
+    // Launched over a non-Civ 7 title: LDN can't run. Show a disabled notice
+    // (same amber banner language as the Wi-Fi strip) in place of the wizard.
+    if (ldn_over_foreign_title()) {
+        float bx = MARGIN, bw = W - 2 * MARGIN, by = CONTENT_Y, bh = 64;
+        draw::rect(bx, by, bw, bh, IM_COL32(255, 196, 64, 28), 14);
+        draw::frame(bx, by, bw, bh, draw::ACCENT2, 14, 1.4f);
+        draw::dl()->AddCircleFilled(ImVec2(bx + 36, by + bh / 2), 15, IM_COL32(255, 196, 64, 46), 20);
+        draw::text_centered(bx + 36, by + bh / 2 - 1, 30, draw::ACCENT2, "!", true);
+        draw::text(bx + 70, by + (bh - 28) / 2, 28, draw::ACCENT2,
+                   "Seed7 opened over a title - LDN feature disabled, reopen in applet", true);
+
+        float py = by + bh + 16;
+        draw::panel(bx, py, bw, H - BOTTOM - py - 16);
+        float tx = bx + 32;
+        draw::text(tx, py + 30, 32, draw::TEXT, "LDN injection needs Civ 7's local wireless", true);
+        const char *why[] = {
+            "Seed7 is running as a take-over of another game, which can't open Civ 7 LDN lobbies.",
+            "Close Seed7 and reopen it one of these ways:",
+        };
+        draw::text(tx, py + 84, 25, draw::MUTED, why[0], true);
+        draw::text(tx, py + 124, 25, draw::MUTED, why[1], true);
+        draw::text(tx + 20, py + 168, 26, draw::TEXT, "- In applet mode, from the Album", true);
+        draw::text(tx + 20, py + 206, 26, draw::TEXT, "- Held over Civilization VII on this console", true);
+        char dbg[64];
+        snprintf(dbg, sizeof(dbg), "Detected host title: %016llX", (unsigned long long)ldn_host_pid());
+        draw::text(tx, H - BOTTOM - 54, 22, draw::MUTED, dbg, true);
+
+        Hint hints[] = {{ACT_CIRCLE, "Home"}, {ACT_R1, "Switch tab"}};
+        draw_bottom(hints, 2);
+        return;
+    }
 
     bool scanning = ldn_route_scanning();
     // Remember when the last scan finished, for the "N s ago" label.
@@ -2444,88 +2627,211 @@ static float draw_wifi_banner(const Seed7AppSnapshot &s) {
     return h + 16;  // bar + gap below it
 }
 
-void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
-    (void)u;
-    float x = MARGIN, w = W - 2 * MARGIN, y = CONTENT_Y + draw_wifi_banner(s);
-    draw::panel(x, y, w, H - BOTTOM - y - 16);
-    draw::text(x + 28, y + 20, 34, draw::TEXT, "Find a RemoteJS Loader", true);
-    draw::text_clip(x + 28, y + 66, 26, draw::MUTED,
-        "Scan your Wi-Fi for a Switch 2 running the Civ 7 RemoteJSLoader, then connect.", w - 56);
-    bool busy = remote_js_busy();
-    int n = remote_js_loader_count();
-    if (busy) {
-        draw::spinner(x + 64, y + 156, 28, draw::ACCENT);
-        draw::text(x + 118, y + 138, 30, draw::TEXT, "Scanning Wi-Fi...", true);
-        draw::text_clip(x + 118, y + 178, 22, draw::MUTED, remote_js_status(), w - 170);
-    } else if (n == 0) {
-        draw::text(x + 28, y + 140, 30, draw::MUTED, "No loader found.", true);
-        draw::text(x + 28, y + 184, 24, draw::MUTED, "Press Y (or Scan) to scan your Wi-Fi.", true);
-    } else {
-        if (g_js_finder_sel >= n) g_js_finder_sel = n - 1;
-        if (g_js_finder_sel < 0) g_js_finder_sel = 0;
-        float ry = y + 120, rh = 82, rg = 12;
-        for (int i = 0; i < n && i < 16; i++) {
-            Rect r{x + 28, ry, w - 56, rh};
-            g_js_finder_rects[i] = r;
-            bool on = (g_js_finder_sel == i);
-            draw::rect(r.x, r.y, r.w, r.h, on ? IM_COL32(33, 45, 72, 255) : draw::PANEL2, 14);
-            draw::frame(r.x, r.y, r.w, r.h, on ? draw::ACCENT : draw::LINE, 14, on ? 2.2f : 1.2f);
-            draw::text(r.x + 24, r.y + (r.h - 30) / 2, 30, on ? draw::WHITE : draw::TEXT, remote_js_loader_at(i), true);
-            draw::text(r.x + r.w - 24 - 70, r.y + (r.h - 24) / 2, 22, draw::ACCENT, "A: use");
-            ry += rh + rg;
+void set_tab(Tab t);  // fwd: the finder offers a jump to the LDN tab
+
+// Runs finder action `i`. The set depends on whether a scan turned anything
+// up, so the same index means "the primary thing to do here" either way.
+static void js_finder_act(int i, int n) {
+    if (n > 0) {
+        if (i == 0) {
+            remote_js_select_loader(g_js_finder_sel);
+            g_js_focus = COL_LIST;
+            g_js_act = 0;
+            set_toast("Using the loader at %s", remote_js_loader_at(g_js_finder_sel));
+        } else if (i == 1) {
+            remote_js_scan();
+        } else {
+            char buf[64];
+            if (ask_text("Loader IP", "Switch 2 address (port 9026), e.g. 192.168.1.50",
+                         remote_js_loader_ip_str(), buf, sizeof(buf)))
+                remote_js_set_loader_ip(buf);
         }
+        return;
     }
-    // Scan / Connect live in the bottom nav bar already; no duplicate in-body
-    // buttons. Zero the rects so the (now absent) areas take no touch input.
-    g_js_finder_scan = {0, 0, 0, 0};
-    g_js_finder_connect = {0, 0, 0, 0};
-    Hint hints[] = {{ACT_SQUARE, "Scan"}, {ACT_CROSS, "Connect"}, {ACT_L1, ""}, {ACT_R1, "Menu"}};
-    draw_bottom(hints, 4);
+    if (i == 0) remote_js_scan();
+    else if (i == 1) {
+        char buf[64];
+        if (ask_text("Loader IP", "Switch 2 address (port 9026), e.g. 192.168.1.50",
+                     remote_js_loader_ip_str(), buf, sizeof(buf)))
+            remote_js_set_loader_ip(buf);
+    } else {
+        set_tab(TAB_LDN);
+    }
 }
 
+// ---- step 1: find the Switch 2's RemoteJS loader on the Wi-Fi -------------
+void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
+    (void)u;
+    using namespace ldnui;
+
+    bool busy = remote_js_busy();
+    int n = remote_js_loader_count();
+    // Remember when the last scan finished, for the "N s ago" label.
+    static bool was_busy = false;
+    if (was_busy && !busy) g_js_scan_at = ticks_ms();
+    was_busy = busy;
+
+    if (n <= 0) g_js_focus = COL_ACTIONS;   // no list to move through yet
+    if (g_js_finder_sel >= n) g_js_finder_sel = n > 0 ? n - 1 : 0;
+    if (g_js_finder_sel < 0) g_js_finder_sel = 0;
+    if (g_js_act > 2) g_js_act = 2;
+    if (g_js_act < 0) g_js_act = 0;
+
+    static const char *labels[4] = {"Find console", "Pick payload", "Send", "Done"};
+    char st1[24] = {0};
+    if (busy) snprintf(st1, sizeof(st1), "scanning");
+    else if (n > 0) snprintf(st1, sizeof(st1), "%d found", n);
+    const char *subs[4] = {st1, nullptr, nullptr, nullptr};
+
+    float sx = MARGIN, sw = W - 2 * MARGIN;
+    float sy = CONTENT_Y + draw_wifi_banner(s);
+    float py0 = stepper_n(sx, sy, sw, 4, labels, subs, 1) + 18;
+    float ph = H - BOTTOM - py0 - 16;
+    float lw = 1120, lx = MARGIN, rx = MARGIN + lw + COL_GAP, rw = W - MARGIN - rx;
+
+    for (int i = 0; i < 16; i++) g_js_finder_rects[i] = Rect{};
+    for (int i = 0; i < 3; i++) g_js_act_rects[i] = Rect{};
+    g_js_rescan_rect = g_js_scan_rect = g_js_send_rect = Rect{};
+
+    // ---- left: what is on the network ----
+    draw::panel(lx, py0, lw, ph);
+    draw::text(lx + 28, py0 + 22, 24, draw::MUTED, "REMOTE JS LOADERS ON YOUR WI-FI", true);
+    int shown = 0;
+    if (busy) {
+        draw::spinner(lx + lw - 40, py0 + 36, 13, draw::ACCENT);
+        skeleton_rows(lx + 16, py0 + 82, lw - 32, 3);
+        const char *l = "Knocking on port 9026 across your subnet...";
+        ImVec2 lt = draw::text_size(27, l);
+        draw::text(lx + (lw - lt.x) / 2, py0 + ph - 70, 27, draw::MUTED, l);
+    } else if (n > 0) {
+        char hdr[48];
+        uint64_t ago = g_js_scan_at ? (ticks_ms() - g_js_scan_at) / 1000 : 0;
+        snprintf(hdr, sizeof(hdr), "%d found - %llus ago", n, (unsigned long long)ago);
+        float hw = draw::text_size(24, hdr).x;
+        draw::text(lx + lw - 28 - hw, py0 + 24, 24, draw::MUTED, hdr);
+
+        const float rtop = 82, rh = 104, rg = 12;
+        for (int i = 0; i < n && i < 16; i++) {
+            float ry = py0 + rtop + shown * (rh + rg);
+            if (ry + rh > py0 + ph - 60) break;
+            Rect r{lx + 16, ry, lw - 32, rh};
+            g_js_finder_rects[i] = r;
+            bool focus = (g_js_focus == COL_LIST) && i == g_js_finder_sel;
+            net_row(r, (char)('A' + i), remote_js_loader_at(i), "port 9026 - Civ 7 RemoteJSLoader",
+                    "Answering", IM_COL32(126, 230, 184, 255), IM_COL32(60, 207, 145, 36),
+                    focus, i == g_js_finder_sel);
+            shown++;
+        }
+        draw::text(lx + 28, py0 + ph - 40, 23, draw::MUTED,
+                   "Press A on a console to use it for the rest of this session.");
+    } else {
+        static const char *const steps[4][2] = {
+            {"1  Inject the loader over LDN", "Do that in the Civ 7 - LDN Chat Injection tab first"},
+            {"2  Leave Civilization VII open on the Switch 2", "The loader lives inside the game and listens on port 9026"},
+            {"3  Put both consoles on the same Wi-Fi", "90DNS on the Switch 2 keeps Nintendo's servers blocked"},
+            {"4  Press A to scan", "Or press + to type the Switch 2's address by hand"},
+        };
+        howto(lx + 40, py0 + 50, lw - 80, "Find the console",
+              "Seed7 looks for a Switch 2 answering on port 9026.", steps, 4);
+    }
+
+    // ---- right: detail for the focused loader, or what to do next ----
+    draw::panel(rx, py0, rw, ph);
+    float ax = rx + 28, aw = rw - 56;
+    float bh1 = 112, bh2 = 76, g = 12;
+    float aby = py0 + ph - 28 - (bh1 + g + bh2 + g + bh2);
+    if (busy) {
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "SCANNING", true);
+        draw::spinner(rx + 60, py0 + 120, 34, draw::ACCENT);
+        draw::text(rx + 120, py0 + 96, 34, draw::TEXT, "Looking for the console", true);
+        draw::text_clip(rx + 120, py0 + 140, 24, draw::MUTED, "The screen stays responsive", rw - 150);
+        draw::text_clip(ax, py0 + 220, 24, draw::MUTED, remote_js_status(), aw);
+        Hint hints[] = {{ACT_CIRCLE, "Home"}, {ACT_R1, "Switch tab"}};
+        draw_bottom(hints, 2);
+    } else if (n > 0) {
+        char cap[32];
+        snprintf(cap, sizeof(cap), "CONSOLE %c", (char)('A' + g_js_finder_sel));
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, cap, true);
+        draw::text(ax, py0 + 64, 36, draw::TEXT, "Civ 7 RemoteJSLoader", true);
+        draw::text(ax, py0 + 108, 24, draw::MUTED, "Answered the scan - ready to use");
+        float ky = py0 + 164;
+        kv_row(ax, ky, aw, "Address", remote_js_loader_at(g_js_finder_sel), draw::TEXT); ky += 56;
+        kv_row(ax, ky, aw, "Port", "9026", draw::TEXT); ky += 56;
+        kv_row(ax, ky, aw, "Transport", "Wi-Fi (TCP)", draw::TEXT);
+        g_js_act_rects[0] = action(ax, aby, aw, bh1, ACT_CROSS, "Use this console",
+                                   "Payloads go to this address", true,
+                                   g_js_focus == COL_ACTIONS && g_js_act == 0, false, false);
+        g_js_act_rects[1] = action(ax, aby + bh1 + g, aw, bh2, ACT_CROSS, "Scan again", nullptr,
+                                   false, g_js_focus == COL_ACTIONS && g_js_act == 1, false, false);
+        g_js_act_rects[2] = action(ax, aby + bh1 + g + bh2 + g, aw, bh2, ACT_OPTIONS,
+                                   "Enter an IP by hand", nullptr, false,
+                                   g_js_focus == COL_ACTIONS && g_js_act == 2, false, false);
+        Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Use console"},
+                        {ACT_OPTIONS, "Enter IP"}, {ACT_R1, "Switch tab"}};
+        draw_bottom(hints, 4);
+    } else {
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "NEXT", true);
+        draw::text(ax, py0 + 70, 28, draw::MUTED, "A scan takes a few seconds and");
+        draw::text(ax, py0 + 108, 28, draw::MUTED, "checks every address on your subnet.");
+        draw::text_clip(ax, py0 + 172, 23, draw::MUTED, remote_js_status(), aw);
+        g_js_act_rects[0] = action(ax, aby, aw, bh1, ACT_CROSS, "Scan Wi-Fi",
+                                   "Looks for port 9026 on your subnet", true,
+                                   g_js_act == 0, false, false);
+        g_js_act_rects[1] = action(ax, aby + bh1 + g, aw, bh2, ACT_OPTIONS,
+                                   "Enter an IP by hand", nullptr, false, g_js_act == 1, false, false);
+        g_js_act_rects[2] = action(ax, aby + bh1 + g + bh2 + g, aw, bh2, ACT_L2,
+                                   "Inject the loader (LDN tab)", nullptr, false, g_js_act == 2, false, false);
+        Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Scan Wi-Fi"},
+                        {ACT_OPTIONS, "Enter IP"}, {ACT_R1, "Switch tab"}};
+        draw_bottom(hints, 4);
+    }
+}
+
+// ---- steps 2-4: pick a payload, send it, see it land --------------------
 void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     if (!remote_js_have_loader()) { draw_js_finder(s, u); return; }
     using namespace ldnui;
-    float x = MARGIN, w = W - 2 * MARGIN;
 
     uint64_t now = ticks_ms();
     if (now - g_js_refresh_at > 1000) { g_js_refresh_at = now; js_refresh_list(); }
 
-    RjsPhase ph = remote_js_phase();
+    RjsPhase rp = remote_js_phase();
     bool busy = remote_js_busy();
-    bool have = remote_js_have_loader();
-    bool sending = busy && ph == RJS_SENDING;
+    bool sending = busy && rp == RJS_SENDING;
 
-    // ---- loader status strip ----
-    float stripY = CONTENT_Y + draw_wifi_banner(s), stripH = 96;
-    draw::panel(x, stripY, w, stripH);
-    float ix = x + 28, iy = stripY + (stripH - 64) / 2;
-    ImU32 dotc = ph == RJS_ERROR ? draw::ERR : have ? draw::OK : busy ? draw::ACCENT2 : draw::MUTED;
-    draw::dl()->AddCircleFilled(ImVec2(ix + 32, iy + 32), 32, IM_COL32(255, 255, 255, 14), 24);
-    if (busy) draw::spinner(ix + 32, iy + 32, 22, draw::ACCENT);
-    else draw::dl()->AddCircleFilled(ImVec2(ix + 32, iy + 32), 11, dotc, 20);
-    const char *big;
-    char bigbuf[96];
-    if (ph == RJS_ERROR) { snprintf(bigbuf, sizeof(bigbuf), "Lost the loader"); big = bigbuf; }
-    else if (have) { snprintf(bigbuf, sizeof(bigbuf), "Loader running at %s", remote_js_loader_ip_str()); big = bigbuf; }
-    else if (busy) big = "Searching your Wi-Fi for the Switch 2...";
-    else big = "No loader found yet";
-    draw::text(ix + 88, stripY + 24, 30, draw::TEXT, big, true);
-    draw::text_clip(ix + 88, stripY + 60, 23, draw::MUTED, remote_js_status(), w - 400);
-    // strip buttons (search / LDN)
-    g_js_scan_rect = {x + w - 28 - 220, stripY + (stripH - 60) / 2, 220, 60};
-    draw::rect(g_js_scan_rect.x, g_js_scan_rect.y, 220, 60, draw::PANEL2, 12);
-    draw::frame(g_js_scan_rect.x, g_js_scan_rect.y, 220, 60, draw::LINE, 12, 1.4f);
-    draw::button(g_js_scan_rect.x + 14, g_js_scan_rect.y + 8, 44, ACT_SQUARE);
-    draw::text(g_js_scan_rect.x + 70, g_js_scan_rect.y + 16, 26, draw::TEXT, have ? "Search again" : "Search Wi-Fi", true);
+    // The Done panel is shown once per send and steps aside as soon as the
+    // user moves through the list again (handle_input sets the ack).
+    static RjsPhase last_ph = RJS_IDLE;
+    if (rp != last_ph) { if (rp == RJS_DONE) g_js_done_ack = false; last_ph = rp; }
+    bool show_done = (rp == RJS_DONE && !busy && !g_js_done_ack);
 
-    float py0 = stripY + stripH + 16;
+    static const char *labels[4] = {"Find console", "Pick payload", "Send", "Done"};
+    char st2[24] = {0}, st3[24] = {0};
+    snprintf(st2, sizeof(st2), "%d file%s", g_js_count, g_js_count == 1 ? "" : "s");
+    if (sending) snprintf(st3, sizeof(st3), "working");
+    const char *subs[4] = {remote_js_loader_ip_str(), st2, st3, show_done ? "sent" : nullptr};
+    int step = show_done ? 4 : sending ? 3 : 2;
+
+    float sx = MARGIN, sw = W - 2 * MARGIN;
+    float sy = CONTENT_Y + draw_wifi_banner(s);
+    float py0 = stepper_n(sx, sy, sw, 4, labels, subs, step) + 14;
+
+    // ---- loader strip: who we are talking to, and how to change it ----
+    char head[120];
+    snprintf(head, sizeof(head), rp == RJS_ERROR ? "Lost the loader at %s" : "Loader at %s",
+             remote_js_loader_ip_str());
+    g_js_scan_rect = conn_strip(sx, py0, sw, 84,
+                                rp == RJS_ERROR ? draw::ERR : draw::OK, busy,
+                                head, remote_js_status(), ACT_SQUARE, "Change loader");
+    py0 += 84 + 16;
+
     float ph_h = H - BOTTOM - py0 - 16;
     float lw = 1120, lx = MARGIN, rx = MARGIN + lw + COL_GAP, rw = W - MARGIN - rx;
-
     for (int i = 0; i < 64; i++) g_js_row_rects[i] = Rect{};
+    for (int i = 0; i < 3; i++) g_js_act_rects[i] = Rect{};
+    g_js_send_rect = Rect{};   // the empty-list panel has no Send button
 
-    // ---- payload list ----
+    // ---- left: payloads on the SD card ----
     draw::panel(lx, py0, lw, ph_h);
     draw::text(lx + 28, py0 + 22, 22, draw::MUTED, "CIV 7 PAYLOADS ON SD CARD", true);
     char cnt[24];
@@ -2551,27 +2857,44 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     if (g_js_first + vis < g_js_count) draw::text(lx + lw / 2 - 6, py0 + ph_h - 28, 22, draw::MUTED, "v");
 
     if (g_js_count == 0) {
-        const char *a = "No JS payloads yet";
+        const char *a = "No Civ 7 payloads yet";
         ImVec2 ta = draw::text_size(38, a, true);
         draw::text(lx + (lw - ta.x) / 2, py0 + ph_h / 2 - 50, 38, draw::TEXT, a, true);
-        const char *b = "Add a .js file or a JS Payload .Seed7 to the SD card.";
+        const char *b = "Add a .js file or a CIV 7 Payload .Seed7 to the SD card.";
         ImVec2 tb = draw::text_size(26, b);
         draw::text(lx + (lw - tb.x) / 2, py0 + ph_h / 2 + 4, 26, draw::MUTED, b);
     }
 
-    // ---- right: detail + send, or add-from-web when empty ----
+    // ---- right: Done, the selected payload, or how to add one ----
     draw::panel(rx, py0, rw, ph_h);
-    if (g_js_count > 0) {
+    float dx = rx + 28, aw = rw - 56, bh = 120;
+    float aby = py0 + ph_h - 28 - bh;
+    if (show_done) {
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "DONE", true);
+        char l1[160];
+        snprintf(l1, sizeof(l1), "%s", g_js_count > 0 ? g_js_names[g_js_selected] : "payload");
+        done_block(dx, py0 + 70, aw, "Sent to the Switch 2", l1,
+                   "The loader evaluated it on the console.",
+                   "Watch Civilization VII for the result.");
+        draw::text_clip(dx, py0 + 240, 23, draw::MUTED, remote_js_status(), aw);
+        g_js_send_rect = action(dx, aby, aw, bh, ACT_CROSS, "Send it again",
+                                "Runs the same payload once more", true,
+                                g_js_focus == COL_ACTIONS, false, false);
+        g_js_act_rects[0] = g_js_send_rect;
+        Hint hints[] = {{ACT_UP, "Pick another"}, {ACT_CROSS, "Send again"},
+                        {ACT_SQUARE, "Change loader"}, {ACT_CIRCLE, "Home"}};
+        draw_bottom(hints, 4);
+    } else if (g_js_count > 0) {
         draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "SELECTED", true);
         const char *name = g_js_names[g_js_selected];
         bool combined = name_is_seed7(name);
         bool chain = remote_js_is_chain(name);
         bool persist = remote_js_is_persist(name);
-        float dx = rx + 28, dy = py0 + 64;
+        float dy = py0 + 64;
         struct Tag { const char *label; ImU32 fg, bg; } tags[3];
         int nt = 0;
-        if (persist) tags[nt++] = {"PERSIST · Civ 7 save", IM_COL32(255, 150, 140, 255), IM_COL32(255, 107, 107, 38)};
-        if (chain)   tags[nt++] = {"FS/kaiHEN · CivSwitchFS", IM_COL32(255, 198, 120, 255), IM_COL32(255, 150, 50, 38)};
+        if (persist) tags[nt++] = {"PERSIST - Civ 7 save", IM_COL32(255, 150, 140, 255), IM_COL32(255, 107, 107, 38)};
+        if (chain)   tags[nt++] = {"FS/kaiHEN - CivSwitchFS", IM_COL32(255, 198, 120, 255), IM_COL32(255, 150, 50, 38)};
         if (nt == 0) tags[nt++] = {combined ? "CIV 7 Payload + save template" : "CIV 7 Payload", IM_COL32(196, 166, 255, 255), IM_COL32(140, 90, 255, 38)};
         float px = dx;
         for (int i = 0; i < nt; i++) {
@@ -2581,7 +2904,7 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
             px += tts.x + 24 + 8;
         }
         dy += 44;
-        draw::text_clip(dx, dy, 34, draw::TEXT, name, rw - 56, true);
+        draw::text_clip(dx, dy, 34, draw::TEXT, name, aw, true);
         dy += 48;
         draw::text_clip(dx, dy, 24, draw::MUTED,
                         (persist && chain)
@@ -2589,64 +2912,59 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
                           : persist ? "Installs the save-resident chain once; afterwards Civ 7 runs kaiHEN on every launch."
                           : chain ? "Promotion + kaiHEN in one eval. Needs kaiHEN files on the Switch 2 SD; takes minutes."
                           : combined ? "Uploads a save template, then runs the installer."
-                                     : "Evaluated by the loader on the Switch 2.", rw - 56);
+                                     : "Evaluated by the loader on the Switch 2.", aw);
 
-        bool persist_sel = remote_js_is_persist(name);
-        bool can = !busy;
-        // Persist is a one-time, irreversible save write: a first Send "arms" it
-        // and this stays true (showing a loud banner) until a second Send within
-        // 6s commits, or the window lapses.
+        // Persist is a one-time, irreversible save write: a first Send "arms"
+        // it and this stays true (showing a loud banner) until a second Send
+        // within 6s commits, or the window lapses.
         uint64_t now2 = ticks_ms();
-        bool armed = persist_sel && g_js_persist_armed && (now2 - g_js_persist_armed <= 6000);
-        if (g_js_persist_armed && (!persist_sel || now2 - g_js_persist_armed > 6000))
+        bool armed = persist && g_js_persist_armed && (now2 - g_js_persist_armed <= 6000);
+        if (g_js_persist_armed && (!persist || now2 - g_js_persist_armed > 6000))
             g_js_persist_armed = 0;
-        char sl[160];
-        if (!have) snprintf(sl, sizeof(sl), "Search for the loader");
-        else if (armed) snprintf(sl, sizeof(sl), "Confirm: write save now");
-        else if (persist_sel) snprintf(sl, sizeof(sl), "Write persistence to save");
-        else snprintf(sl, sizeof(sl), "Send to Switch 2");
+        const char *sl = armed ? "Confirm: write save now"
+                       : persist ? "Write persistence to save" : "Send to Switch 2";
         const char *sub = busy ? "Working..."
-                        : !have ? "Find the Switch 2 loader first"
                         : armed ? "Press Send again to confirm the one-time write"
-                        : persist_sel ? "Writes the Civ 7 save - asks twice"
-                                      : "Sends over Wi-Fi to the loader";
-        g_js_send_rect = action(dx, py0 + ph_h - 28 - 120, rw - 56, 120, ACT_CROSS, sl, sub,
-                                true, g_js_focus == COL_ACTIONS, false, !can);
+                        : persist ? "Writes the Civ 7 save - asks twice"
+                                  : "Sends over Wi-Fi to the loader";
+        g_js_send_rect = action(dx, aby, aw, bh, ACT_CROSS, sl, sub, true,
+                                g_js_focus == COL_ACTIONS, false, busy);
+        g_js_act_rects[0] = g_js_send_rect;
 
-        // Banners above the button. Armed persist-write wins -- it's the one
-        // thing the user must not miss.
+        // Banners above the button. An armed persist write wins -- it is the
+        // one thing the user must not miss.
+        float by = aby - 16 - 92;
         if (armed) {
-            float by = py0 + ph_h - 28 - 120 - 16 - 92;
-            draw::rect(dx, by, rw - 56, 92, IM_COL32(255, 107, 107, 32), 12);
-            draw::frame(dx, by, rw - 56, 92, draw::ERR, 12, 2.0f);
+            draw::rect(dx, by, aw, 92, IM_COL32(255, 107, 107, 32), 12);
+            draw::frame(dx, by, aw, 92, draw::ERR, 12, 2.0f);
             draw::text(dx + 20, by + 14, 28, draw::ERR, "This writes the Civ 7 save", true);
             draw::text_clip(dx + 20, by + 52, 22, draw::TEXT,
-                            "One-time and irreversible. Press Send again to confirm.", rw - 96);
-        } else if (ph == RJS_DONE && !busy) {
-            float by = py0 + ph_h - 28 - 120 - 16 - 92;
-            draw::rect(dx, by, rw - 56, 92, IM_COL32(60, 207, 145, 26), 12);
-            draw::frame(dx, by, rw - 56, 92, IM_COL32(60, 207, 145, 120), 12, 1.4f);
-            draw::text(dx + 20, by + 16, 30, draw::OK, "Done", true);
-            draw::text_clip(dx + 20, by + 54, 22, draw::MUTED, remote_js_status(), rw - 96);
-        } else if (ph == RJS_ERROR && !busy) {
-            float by = py0 + ph_h - 28 - 120 - 16 - 92;
-            draw::rect(dx, by, rw - 56, 92, IM_COL32(255, 107, 107, 24), 12);
-            draw::frame(dx, by, rw - 56, 92, IM_COL32(255, 107, 107, 120), 12, 1.4f);
+                            "One-time and irreversible. Press Send again to confirm.", aw - 40);
+        } else if (rp == RJS_DONE && !busy) {
+            draw::rect(dx, by, aw, 92, IM_COL32(60, 207, 145, 26), 12);
+            draw::frame(dx, by, aw, 92, IM_COL32(60, 207, 145, 120), 12, 1.4f);
+            draw::text(dx + 20, by + 16, 30, draw::OK, "Last send landed", true);
+            draw::text_clip(dx + 20, by + 54, 22, draw::MUTED, remote_js_status(), aw - 40);
+        } else if (rp == RJS_ERROR && !busy) {
+            draw::rect(dx, by, aw, 92, IM_COL32(255, 107, 107, 24), 12);
+            draw::frame(dx, by, aw, 92, IM_COL32(255, 107, 107, 120), 12, 1.4f);
             draw::text(dx + 20, by + 16, 30, draw::ERR, "Last send failed", true);
-            draw::text_clip(dx + 20, by + 54, 22, draw::MUTED, remote_js_status(), rw - 96);
+            draw::text_clip(dx + 20, by + 54, 22, draw::MUTED, remote_js_status(), aw - 40);
         }
-        Hint hints[] = {{ACT_UP, "Choose payload"}, {ACT_CROSS, have ? "Send" : "Find & send"},
-                        {ACT_SQUARE, "Search Wi-Fi"}, {ACT_OPTIONS, "Enter IP"}};
+        Hint hints[] = {{ACT_UP, "Choose payload"}, {ACT_CROSS, "Send"},
+                        {ACT_SQUARE, "Change loader"}, {ACT_OPTIONS, "Enter IP"}};
         draw_bottom(hints, 4);
     } else {
         draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "ADD ONE FROM YOUR PHONE OR PC", true);
         char url[160];
         web_url(s, url, sizeof(url));
-        draw::text(rx + 28, py0 + 70, 26, draw::MUTED, has_net_ip(s) ? "Open the web app and drop the file in:" : "Connect to a network to use the web app.");
-        if (has_net_ip(s)) draw::text_clip(rx + 28, py0 + 110, 40, draw::ACCENT, url, rw - 56, true);
-        draw::text(rx + 28, py0 + 180, 24, draw::MUTED, "Or copy it to");
-        draw::dl()->AddText(platform::font_mono, 24, ImVec2(rx + 28, py0 + 214), draw::TEXT, "sdmc:/switch/Seed7/");
-        Hint hints[] = {{ACT_SQUARE, "Search Wi-Fi"}, {ACT_L1, ""}, {ACT_R1, "Switch tab"}};
+        draw::text(dx, py0 + 70, 26, draw::MUTED,
+                   has_net_ip(s) ? "Open the web app and drop the file in:"
+                                 : "Connect to a network to use the web app.");
+        if (has_net_ip(s)) draw::text_clip(dx, py0 + 110, 40, draw::ACCENT, url, aw, true);
+        draw::text(dx, py0 + 180, 24, draw::MUTED, "Or copy it to");
+        draw::dl()->AddText(platform::font_mono, 24, ImVec2(dx, py0 + 214), draw::TEXT, "sdmc:/switch/Seed7/");
+        Hint hints[] = {{ACT_SQUARE, "Change loader"}, {ACT_CIRCLE, "Home"}, {ACT_R1, "Switch tab"}};
         draw_bottom(hints, 3);
     }
 
@@ -2655,50 +2973,26 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     if (sending) {
         if (g_js_send_started == 0) g_js_send_started = ticks_ms();
         scrim(150);
-        float cw = 1100, ch = 420, cx = (W - cw) / 2, cy = (H - ch) / 2;
+        float cw = 1100, ch = 460, cx = (W - cw) / 2, cy = (H - ch) / 2;
         draw::panel(cx, cy, cw, ch);
         char cap[96];
-        snprintf(cap, sizeof(cap), "SENDING TO %s", remote_js_loader_ip_str());
+        snprintf(cap, sizeof(cap), "STEP 3 OF 4 - SENDING TO %s", remote_js_loader_ip_str());
         draw::text(cx + 48, cy + 44, 22, draw::ACCENT2, cap, true);
-        // elapsed clock, top-right -- reassurance that a multi-minute chain
+        // Elapsed clock, top-right -- reassurance that a multi-minute chain
         // is still working rather than hung.
         char el[32];
         unsigned long secs = (unsigned long)((ticks_ms() - g_js_send_started) / 1000);
         snprintf(el, sizeof(el), "%lu:%02lu", secs / 60, secs % 60);
         ImVec2 et = draw::text_size(30, el, true);
         draw::text(cx + cw - 48 - et.x, cy + 44, 30, draw::MUTED, el, true);
-        draw::text_clip(cx + 48, cy + 80, 42, draw::TEXT, g_js_names[g_js_selected], cw - 96 - et.x - 24, true);
-        draw::spinner(cx + 72, cy + 210, 34, draw::ACCENT);
-        draw::text_clip(cx + 130, cy + 186, 30, draw::TEXT, remote_js_status(), cw - 200, true);
-        draw::text(cx + 130, cy + 228, 24, draw::MUTED, "Keep Civ 7 open - a kaiHEN chain can take a few minutes.");
-        const char *lg = remote_js_log();
-        if (lg && lg[0]) {
-            size_t L = strlen(lg);
-            const char *tail = L > 1600 ? lg + L - 1600 : lg;
-            char copy[1664];
-            snprintf(copy, sizeof(copy), "%s", tail);
-            const char *ring[5];
-            int ri = 0, rc = 0;
-            char *p = copy;
-            while (*p) {
-                char *nl = strchr(p, '\n');
-                if (nl) *nl = '\0';
-                if (*p) {
-                    ring[ri] = p;
-                    ri = (ri + 1) % 5;
-                    if (rc < 5) rc++;
-                }
-                if (!nl) break;
-                p = nl + 1;
-            }
-            float ly = cy + 266;
-            int first = (ri - rc + 5) % 5;
-            for (int i = 0; i < rc; i++) {
-                const char *ln = ring[(first + i) % 5];
-                draw::text_clip(cx + 48, ly, 20, draw::MUTED, ln, cw - 96);
-                ly += 24;
-            }
-        }
+        draw::text_clip(cx + 48, cy + 80, 42, draw::TEXT,
+                        g_js_count > 0 ? g_js_names[g_js_selected] : "payload",
+                        cw - 96 - et.x - 24, true);
+        draw::spinner(cx + 72, cy + 200, 34, draw::ACCENT);
+        draw::text_clip(cx + 130, cy + 176, 30, draw::TEXT, remote_js_status(), cw - 200, true);
+        draw::text(cx + 130, cy + 218, 24, draw::MUTED,
+                   "Keep Civ 7 open - a kaiHEN chain can take a few minutes.");
+        log_tail(cx + 48, cy + 272, cw - 96, remote_js_log(), 5);
         Hint hints[] = {{ACT_NONE, ""}};
         draw_bottom(hints, 0);
     } else {
@@ -2706,354 +3000,473 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     }
 }
 
-
-// ============================ SAVE UPDATER TAB (installs Alula's Artemis launcher; backend = artemis_*) ==
-static int g_art_sel = 0;
-/* g_art_confirm is declared up with the other modal flags */
-static int g_art_confirm_sel = 0;
-static bool g_art_same_lan = false;
-static bool g_art_90dns = false;
-static Rect g_art_cb_rects[2];
-static Rect g_art_btn_rect;
-static int g_art_uploader = 8;
-static int g_art_launcher = 9;
-static unsigned short g_art_port = 39393;
-static Rect g_art_rects[8];
-
-static bool artemis_slots_ok(void) {
-    return g_art_uploader >= 4 && g_art_uploader <= 120 &&
-           g_art_launcher >= 4 && g_art_launcher <= 120 &&
-           g_art_uploader != g_art_launcher;
-}
-
-static bool artemis_confirm_ready(const Seed7AppSnapshot &s) {
-    const UsbCompositeStatus *u = usb_composite_status();
-    bool usb = u && u->pad_ready && u->kbd_ready;
-    bool wifi = s.ip[0] && strcmp(s.ip, "unknown") && strcmp(s.ip, "0.0.0.0");
-    return g_art_same_lan && g_art_90dns && wifi && usb && artemis_slots_ok();
-}
-
-static void artemis_send_usb(const Seed7AppSnapshot &s) {
-    if (!usb_link_ready(usb_composite_status())) { g_usb_modal = true; return; }
-    if (!artemis_confirm_ready(s)) { set_toast("Conditions not met"); return; }
-    if (!artemis_write_sle("artemis-uploader.sle", s.ip, (int)g_art_port,
-                           g_art_launcher, g_art_uploader)) {
-        set_toast("Cannot write artemis-uploader.sle"); return;
-    }
-    app_request_start("artemis-uploader.sle");
-    set_toast("Typing in 5s - open slot %d and press X", g_art_uploader);
-}
-
-static void artemis_activate(const Seed7AppSnapshot &s) {
-    char b[16], o[16];
-    if (g_art_sel == 0) {
-        snprintf(b, sizeof(b), "%d", g_art_uploader);
-        if (ask_text("Uploader slot", "4-120 (keep 1-3 free)", b, o, sizeof(o))) {
-            int v = atoi(o); if (v >= 4 && v <= 120) g_art_uploader = v; else set_toast("Slot must be 4-120");
-        }
-    } else if (g_art_sel == 1) {
-        snprintf(b, sizeof(b), "%d", g_art_launcher);
-        if (ask_text("Launcher slot", "4-120, different from uploader", b, o, sizeof(o))) {
-            int v = atoi(o); if (v >= 4 && v <= 120) g_art_launcher = v; else set_toast("Slot must be 4-120");
-        }
-    } else if (g_art_sel == 2) {
-        snprintf(b, sizeof(b), "%u", (unsigned)g_art_port);
-        if (ask_text("Server port", "1-65535", b, o, sizeof(o))) {
-            int v = atoi(o); if (v >= 1 && v <= 65535) g_art_port = (unsigned short)v; else set_toast("Bad port");
-        }
-    } else if (g_art_sel == 3) {
-        if (!artemis_serve_busy()) { artemis_serve_start(g_art_port); set_toast("Listening on :%u", (unsigned)g_art_port); }
-    } else if (g_art_sel == 4) {
-        g_art_confirm = true;
-        g_art_confirm_sel = 0;
-    }
-}
-
-void draw_save_updater(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
-    float x = MARGIN, w = W - 2 * MARGIN, y = CONTENT_Y;
-    draw::panel(x, y, w, H - BOTTOM - y - 16);
-    draw::text(x + 28, y + 20, 34, draw::TEXT, "Seedsow - Save Updater", true);
-    draw::text_clip(x + 28, y + 62, 26, draw::MUTED,
-        "Add Alula's Artemis Launcher to an existing Seedsow Lua Editor save. Requires both consoles on the same Wi-Fi.", w - 56);
-    bool usb = u && u->pad_ready && u->kbd_ready;
-    char usbline[96];
-    snprintf(usbline, sizeof(usbline), "USB to Switch 2: %s", usb ? "ready" : "not connected");
-    draw::text(x + 28, y + 124, 22, usb ? draw::OK : draw::MUTED, usbline, true);
-    char ipn[96];
-    snprintf(ipn, sizeof(ipn), "Server: %s:%u",
-             (s.ip[0] && strcmp(s.ip, "unknown")) ? s.ip : "(connect Wi-Fi)", (unsigned)g_art_port);
-    draw::text_clip(x + 360, y + 124, 22, draw::MUTED, ipn, w - 400);
-    if (s.running) {
-        char pr[96]; snprintf(pr, sizeof(pr), "Typing: %d/%d", s.step, s.total);
-        draw::text(x + 28, y + 152, 22, draw::ACCENT2, pr, true);
-    }
-
-    const char *labels[3] = {"Uploader slot", "Launcher slot", "Server port"};
-    char vals[3][32];
-    snprintf(vals[0], 32, "%d", g_art_uploader);
-    snprintf(vals[1], 32, "%d", g_art_launcher);
-    snprintf(vals[2], 32, "%u", (unsigned)g_art_port);
-    float ry = y + 182, rh = 70, rg = 10;
-    bool slots_ok = artemis_slots_ok();
-    for (int i = 0; i < 5; i++) {
-        Rect r{x + 28, ry, w - 56, rh};
-        g_art_rects[i] = r;
-        bool on = (g_art_sel == i);
-        if (i == 3) {
-            // Launch Server Only -- a button, like INSTALL; its label reflects
-            // whether the TCP server is already listening.
-            char lsrv[64];
-            if (artemis_serve_busy()) snprintf(lsrv, sizeof(lsrv), "Server listening on :%u", (unsigned)g_art_port);
-            else snprintf(lsrv, sizeof(lsrv), "Launch Server Only");
-            primary_row(r, lsrv, on, true);
-        } else if (i == 4) {
-            primary_row(r, "INSTALL", on, true);
-        } else {
-            // Flag the two slots red when they're out of range or collide.
-            ImU32 vc = draw::MUTED;
-            if ((i == 0 || i == 1) && !slots_ok) vc = draw::ERR;
-            simple_row(r, labels[i], vals[i], on, vc);
-        }
-        ry += rh + rg;
-    }
-    {
-        float sy = ry + 6;
-        float sh = (H - BOTTOM - 16) - sy - 8;
-        if (sh < 120) sh = 120;
-        Rect box{x + 28, sy, w - 56, sh};
-        draw::rect(box.x, box.y, box.w, box.h, draw::PANEL2, 14);
-        draw::frame(box.x, box.y, box.w, box.h, draw::LINE, 14, 1.2f);
-        ArtPhase ph = artemis_phase();
-        const char *pl = ph == ART_LISTENING ? "LISTENING" : ph == ART_SENDING ? "UPLOADING"
-                       : ph == ART_DONE ? "DONE" : ph == ART_ERROR ? "ERROR" : "IDLE";
-        ImU32 pc = ph == ART_LISTENING ? draw::ACCENT : ph == ART_SENDING ? draw::ACCENT2
-                 : ph == ART_DONE ? draw::OK : ph == ART_ERROR ? draw::ERR : draw::MUTED;
-        draw::text(box.x + 24, box.y + 16, 32, pc, pl, true);
-        char l[220];
-        snprintf(l, sizeof(l), "port :%u   peer: %s",
-                 (unsigned)artemis_port(), artemis_peer()[0] ? artemis_peer() : "(no client yet)");
-        draw::text_clip(box.x + 24, box.y + 62, 24, draw::MUTED, l, box.w - 48);
-        snprintf(l, sizeof(l), "sending: %s    run %s",
-                 artemis_current()[0] ? artemis_current() : "-", artemis_run_id());
-        draw::text_clip(box.x + 24, box.y + 94, 24, draw::MUTED, l, box.w - 48);
-        unsigned long long sent = artemis_sent(), total = artemis_total();
-        char bs[64];
-        snprintf(bs, sizeof(bs), "%llu / %llu bytes", sent, total);
-        float barx = box.x + 24, bary = box.y + 132, barh = 22;
-        float barw = box.w - 48 - 250;
-        if (barw < 100) barw = box.w - 48;
-        draw::rect(barx, bary, barw, barh, draw::PANEL, barh / 2);
-        float frac = total ? (float)((double)sent / (double)total) : 0.0f;
-        if (frac > 1) frac = 1;
-        if (frac > 0) draw::rect(barx, bary, barw * frac, barh,
-                                 ph == ART_DONE ? draw::OK : draw::ACCENT, barh / 2);
-        draw::text(barx + barw + 16, bary - 2, 24, draw::MUTED, bs);
-        draw::text_clip(box.x + 24, box.y + 170, 22, draw::MUTED, artemis_status(), box.w - 48);
-    }
-
-    if (g_art_confirm) {
-        ldnui::scrim(180);
-        float cw = 1080, ch = 640, cx = (W - cw) / 2, cy = (H - ch) / 2;
-        draw::panel(cx, cy, cw, ch);
-        draw::text(cx + 40, cy + 24, 32, draw::TEXT, "Before installing", true);
-        draw::text_clip(cx + 40, cy + 66, 22, draw::GOLD,
-            "This writes the Seedsow save and can hang for a minute. Editor-only saves.", cw - 80);
-
-        // The two things only you can confirm (toggle with A).
-        const char *cbtext[2] = {
-            "Both consoles on the same Wi-Fi",
-            "90DNS enabled on Switch 2 (blocks Nintendo)"
-        };
-        bool cbval[2] = { g_art_same_lan, g_art_90dns };
-        for (int i = 0; i < 2; i++) {
-            Rect r{cx + 32, cy + 108 + i * 64, cw - 64, 54};
-            g_art_cb_rects[i] = r;
-            bool foc = (g_art_confirm_sel == i);
-            draw::rect(r.x, r.y, r.w, r.h, foc ? IM_COL32(33,45,72,255) : draw::PANEL2, 10);
-            draw::frame(r.x, r.y, r.w, r.h, foc ? draw::ACCENT : draw::LINE, 10, foc ? 2.0f : 1.2f);
-            float bx = r.x + 20, by = r.y + 13;
-            draw::rect(bx, by, 28, 28, cbval[i] ? draw::OK : draw::PANEL, 6);
-            draw::frame(bx, by, 28, 28, cbval[i] ? draw::OK : draw::LINE, 6, 1.5f);
-            if (cbval[i]) {
-                ImVec2 ck = draw::text_size(22, "\xE2\x9C\x93", true);
-                draw::text(bx + (28 - ck.x) / 2, by + (28 - ck.y) / 2, 22, draw::BG, "\xE2\x9C\x93", true);
-            }
-            draw::text(r.x + 66, r.y + (r.h - 26) / 2, 25, draw::TEXT, cbtext[i], true);
-        }
-
-        // Things the app checks for you -- one green/grey row each, so a
-        // disabled Send button never leaves you guessing why.
-        bool wifi_ok = s.ip[0] && strcmp(s.ip, "unknown") && strcmp(s.ip, "0.0.0.0");
-        const UsbCompositeStatus *uu = usb_composite_status();
-        bool usb_ok = uu && uu->pad_ready && uu->kbd_ready;
-        bool slots_ok2 = artemis_slots_ok();
-        draw::text(cx + 40, cy + 244, 20, draw::MUTED, "AUTOMATIC CHECKS", true);
-        char slotv[48];
-        snprintf(slotv, sizeof(slotv), "%d / %d", g_art_uploader, g_art_launcher);
-        ldnui::check(cx + 40, cy + 276, cw - 80, wifi_ok ? 2 : 0, "Switch 1 on Wi-Fi",
-                     wifi_ok ? s.ip : "not connected");
-        ldnui::check(cx + 40, cy + 332, cw - 80, usb_ok ? 2 : 0, "USB link to Switch 2",
-                     usb_ok ? "ready" : "not connected");
-        ldnui::check(cx + 40, cy + 388, cw - 80, slots_ok2 ? 2 : 0, "Slots valid (4-120, unique)", slotv);
-
-        bool ready = artemis_confirm_ready(s);
-        Rect b{cx + 32, cy + 456, cw - 64, 96};
-        g_art_btn_rect = b;
-        bool bfoc = (g_art_confirm_sel == 2);
-        draw::rect(b.x, b.y, b.w, b.h, ready ? (bfoc ? draw::ACCENT : IM_COL32(60,120,90,255)) : draw::PANEL2, 16);
-        draw::frame(b.x, b.y, b.w, b.h, ready ? draw::ACCENT : draw::LINE, 16, bfoc ? 2.4f : 1.2f);
-        draw::text(b.x + 28, b.y + (b.h - 34) / 2, 34, ready ? draw::WHITE : draw::MUTED,
-                   "Write save & send over USB", true);
-        draw::text_clip(cx + 40, cy + 568, 22, draw::MUTED,
-                        ready ? "Writes a fresh artemis-uploader.sle and types it over USB."
-                              : "Finish the checklist above to enable this.",
-                        cw - 80);
-        Hint ch2[] = {{ACT_UP, "Select"}, {ACT_CROSS, "Toggle / Send"}, {ACT_CIRCLE, "Cancel"}};
-        draw_bottom(ch2, 3);
-    } else {
-        Hint hints[] = {{ACT_UP, "Select"}, {ACT_CROSS, "Change / Go"}, {ACT_L1, ""}, {ACT_R1, "Switch tab"}};
-        draw_bottom(hints, 4);
-    }
-}
-
-
 // ========================== ARTEMIS LOADER TAB (pushes to the Seedsow server; backend = seedsow_*) ==
-static int g_seed_sel = 0;
+//  Same four-step wizard as the LDN tab: find the console, connect to it, pick
+//  a payload and push it, then see it land. Everything here maps to real
+//  seedsow_* state.
+static int g_seed_sel = 0;             // focused row in the discovered-server list
 static char g_seed_ip[64] = "";
 static Rect g_seed_rects[16];
-static int g_seed_payload_sel = -1;
 static bool g_seed_connected = false;
-static int g_seed_list_sel = 0;
-static char g_seed_payloads[32][128];
+static int g_seed_list_sel = 0;        // focused payload row
+static int g_seed_first = 0;           // first payload row drawn (scrolling)
+static Seed7Entry g_seed_ents[16];
 static int g_seed_payload_count = 0;
 static uint64_t g_seed_payload_at = 0;
+static int g_seed_focus = COL_LIST;    // list vs the action column
+static int g_seed_act = 0;
+static Rect g_seed_act_rects[3];
+static Rect g_seed_rescan_rect;        // "Rescan" chip in the finder header
+static Rect g_seed_change_rect;        // "Change loader" chip in the strip
+static uint64_t g_seed_scan_at = 0;    // when the last scan finished
+static uint64_t g_seed_send_at = 0;    // when the current push started
+static bool g_seed_done_ack = false;   // user has moved on from the Done panel
+static char g_seed_pushed[128] = {0};  // last file pushed, for the Done panel
 
-void draw_artemis_loader(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
-    (void)s; (void)u;
-    float x = MARGIN, w = W - 2 * MARGIN, y = CONTENT_Y;
-    draw::panel(x, y, w, H - BOTTOM - y - 16);
-    draw::text(x + 28, y + 20, 34, draw::TEXT, "Seedsow - Artemis Loader", true);
-    draw::text_clip(x + 28, y + 62, 26, draw::MUTED,
-        "Requires: same network as Switch 1, and the Artemis launcher running in HTTP mode (Y on :8080).", w - 56);
+// Artemis Payload .Seed7 files on the SD card, refreshed once a second.
+static void seed_refresh_payloads(void) {
+    if (g_seed_payload_at && ticks_ms() - g_seed_payload_at <= 1000) return;
+    g_seed_payload_at = ticks_ms();
+    Seed7Entry list[64];
+    int n = seed7_list(list, 64);
+    int k = 0;
+    for (int i = 0; i < n && k < 16; i++)
+        if (list[i].types & SEED7_TYPE_ARTEMIS) g_seed_ents[k++] = list[i];
+    g_seed_payload_count = k;
+    if (g_seed_list_sel >= k) g_seed_list_sel = k > 0 ? k - 1 : 0;
+    if (g_seed_list_sel < 0) g_seed_list_sel = 0;
+}
 
-    if (ticks_ms() - g_seed_payload_at > 1000) {
-        Seed7Entry list[64];
-        int n = seed7_list(list, 64);
-        int k = 0;
-        for (int i = 0; i < n && k < 8; i++)
-            if (list[i].types & SEED7_TYPE_ARTEMIS) snprintf(g_seed_payloads[k++], 128, "%s", list[i].name);
-        g_seed_payload_count = k;
-        if (g_seed_payload_sel >= k) g_seed_payload_sel = k - 1;
-        g_seed_payload_at = ticks_ms();
-    }
+static void seed_use_ip(const char *ip) {
+    if (!ip || !ip[0]) return;
+    snprintf(g_seed_ip, sizeof(g_seed_ip), "%s", ip);
+    g_seed_connected = true;
+    g_seed_focus = COL_LIST;
+    g_seed_act = 0;
+    g_seed_done_ack = false;
+    set_toast("Connected to %s", g_seed_ip);
+}
 
-    if (!g_seed_connected) {
-        if (seedsow_scan_busy()) {
-            draw::spinner(x + 64, y + 170, 28, draw::ACCENT);
-            draw::text(x + 118, y + 150, 30, draw::TEXT, "Scanning Wi-Fi...", true);
-            draw::text_clip(x + 118, y + 192, 22, draw::MUTED, "Looking for Seedsow's Artemis server on :8080", w - 170);
-        } else if (seedsow_scan_count() > 0) {
-            int n = seedsow_scan_count();
-            draw::text_clip(x + 28, y + 100, 22, draw::MUTED, "Pick a Seedsow console, then Connect (A).", w - 56);
-            if (g_seed_sel >= n) g_seed_sel = n - 1;
-            if (g_seed_sel < 0) g_seed_sel = 0;
-            float ry = y + 138, rh = 72, rg = 10;
-            for (int i = 0; i < n && i < 8; i++) {
-                Rect r{x + 28, ry, w - 56, rh}; g_seed_rects[i] = r;
-                simple_row(r, seedsow_scan_at(i), nullptr, g_seed_sel == i);
-                ry += rh + rg;
-            }
-        } else {
-            draw::text(x + 28, y + 140, 30, draw::MUTED, "No Artemis loader found.", true);
-            draw::text(x + 28, y + 184, 24, draw::MUTED, "Scan your Wi-Fi, or enter the console's IP by hand.", true);
-            Rect r0{x + 28, y + 240, w - 56, 76}; g_seed_rects[0] = r0;
-            simple_row(r0, "Enter IP manually", nullptr, g_seed_sel == 0);
-        }
-    } else {
-        char l[160];
-        snprintf(l, sizeof(l), "Connected to %s", g_seed_ip);
-        draw::text(x + 28, y + 100, 26, draw::OK, l, true);
-        draw::text_clip(x + 28, y + 138, 22, draw::MUTED, "Pick an Artemis Payload (.Seed7) to push.", w - 56);
-        int n = g_seed_payload_count;
-        float ry = y + 178, rh = 72, rg = 10;
-        if (n == 0) {
-            draw::text(x + 28, ry + 10, 26, draw::MUTED, "No Artemis Payload .Seed7 found in Seed7/.", true);
-        }
-        for (int i = 0; i < n && i < 8; i++) {
-            Rect r{x + 28, ry, w - 56, rh};
-            g_seed_rects[i] = r;
-            simple_row(r, g_seed_payloads[i], nullptr, g_seed_list_sel == i);
-            ry += rh + rg;
-        }
-        Rect cl{x + 28, ry + 8, w - 56, 64};
-        g_seed_rects[8] = cl;
-        simple_row(cl, "Change loader", nullptr, g_seed_list_sel == (n < 8 ? n : 8));
-    }
-
-    char st[240];
-    snprintf(st, sizeof(st), "%s   (%d/%d)", seedsow_status(), seedsow_index(), seedsow_op_count());
-    draw::text_clip(x + 28, H - BOTTOM - 40, 22, draw::MUTED, st, w - 56);
-    if (g_seed_connected) {
-        Hint hints[] = {{ACT_UP, "Select"}, {ACT_CROSS, "Push / Change"}};
-        draw_bottom(hints, 2);
-    } else {
-        Hint hints[] = {{ACT_UP, "Select"}, {ACT_CROSS, "Connect"},
-                        {ACT_SQUARE, "Rescan"}, {ACT_OPTIONS, "Enter IP"}};
-        draw_bottom(hints, 4);
+// Manual address. seedsow_probe() is a short blocking GET /status, so a typo
+// says so here instead of failing halfway through a push.
+static void seed_ask_ip(void) {
+    char o[64];
+    if (!ask_text("Seedsow console IP", "The Artemis launcher prints <ip>:8080", g_seed_ip, o, sizeof(o)))
+        return;
+    if (seedsow_probe(o)) seed_use_ip(o);
+    else {
+        snprintf(g_seed_ip, sizeof(g_seed_ip), "%s", o);
+        set_toast("No Artemis server at %s:8080", o);
     }
 }
 
+static void seed_change_loader(void) {
+    g_seed_connected = false;
+    g_seed_focus = COL_LIST;
+    g_seed_act = 0;
+    g_seed_done_ack = false;
+    seedsow_scan_start();
+}
+
+static void seed_push_selected(void) {
+    if (seedsow_busy()) return;
+    if (g_seed_payload_count <= 0 || g_seed_list_sel < 0 || g_seed_list_sel >= g_seed_payload_count) return;
+    snprintf(g_seed_pushed, sizeof(g_seed_pushed), "%s", g_seed_ents[g_seed_list_sel].name);
+    g_seed_send_at = ticks_ms();
+    g_seed_done_ack = false;
+    seedsow_upload_file_start(g_seed_pushed, g_seed_ip);
+}
+
+// Runs finder action `i`. The set depends on whether a scan turned anything
+// up, so index 0 is always "the main thing to do here".
+static void seed_finder_act(int i, int n) {
+    if (n > 0) {
+        if (i == 0) seed_use_ip(seedsow_scan_at(g_seed_sel));
+        else if (i == 1) seedsow_scan_start();
+        else seed_ask_ip();
+        return;
+    }
+    if (i == 0) seedsow_scan_start();
+    else seed_ask_ip();
+}
+
+void draw_artemis_loader(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
+    (void)u;
+    using namespace ldnui;
+    seed_refresh_payloads();
+
+    SeedPhase sp = seedsow_phase();
+    bool busy = seedsow_busy();
+    bool scanning = seedsow_scan_busy();
+    int n = seedsow_scan_count();
+    // Remember when the last scan finished, for the "N s ago" label.
+    static bool was_scanning = false;
+    if (was_scanning && !scanning) g_seed_scan_at = ticks_ms();
+    was_scanning = scanning;
+
+    if (!g_seed_connected && n <= 0) g_seed_focus = COL_ACTIONS;  // no list yet
+    if (g_seed_sel >= n) g_seed_sel = n > 0 ? n - 1 : 0;
+    if (g_seed_sel < 0) g_seed_sel = 0;
+    int nact = g_seed_connected ? 1 : (n > 0 ? 3 : 2);
+    if (g_seed_act >= nact) g_seed_act = nact - 1;
+    if (g_seed_act < 0) g_seed_act = 0;
+
+    bool show_done = g_seed_connected && sp == SEED_DONE && !busy && !g_seed_done_ack;
+    int step = !g_seed_connected ? (n > 0 && !scanning ? 2 : 1) : show_done ? 4 : 3;
+
+    static const char *labels[4] = {"Find console", "Connect", "Push payload", "Done"};
+    char st1[24] = {0}, st3[24] = {0};
+    if (scanning) snprintf(st1, sizeof(st1), "scanning");
+    else if (n > 0) snprintf(st1, sizeof(st1), "%d found", n);
+    if (busy) snprintf(st3, sizeof(st3), "%d / %d", seedsow_index(), seedsow_op_count());
+    const char *subs[4] = {st1, g_seed_connected ? g_seed_ip : nullptr, st3,
+                           show_done ? "pushed" : nullptr};
+
+    float sx = MARGIN, sw = W - 2 * MARGIN;
+    float sy = CONTENT_Y + draw_wifi_banner(s);
+    float py0 = stepper_n(sx, sy, sw, 4, labels, subs, step) + 14;
+
+    for (int i = 0; i < 16; i++) g_seed_rects[i] = Rect{};
+    for (int i = 0; i < 3; i++) g_seed_act_rects[i] = Rect{};
+    g_seed_rescan_rect = g_seed_change_rect = Rect{};
+
+    // ---- connected: a slim strip names the console we are talking to ----
+    if (g_seed_connected) {
+        char head[140];
+        snprintf(head, sizeof(head), sp == SEED_ERROR ? "Artemis loader at %s:8080 - last push failed"
+                                                      : "Artemis loader at %s:8080", g_seed_ip);
+        g_seed_change_rect = conn_strip(sx, py0, sw, 84,
+                                        sp == SEED_ERROR ? draw::ERR : draw::OK, busy,
+                                        head, seedsow_status(), ACT_SQUARE, "Change loader");
+        py0 += 84 + 16;
+    }
+    float ph = H - BOTTOM - py0 - 16;
+    float lw = 1120, lx = MARGIN, rx = MARGIN + lw + COL_GAP, rw = W - MARGIN - rx;
+    float ax = rx + 28, aw = rw - 56, g = 12;
+
+    // ====================== STAGE 1/2: find + connect ======================
+    if (!g_seed_connected) {
+        draw::panel(lx, py0, lw, ph);
+        draw::text(lx + 28, py0 + 22, 24, draw::MUTED, "ARTEMIS SERVERS ON YOUR WI-FI", true);
+        if (scanning) {
+            draw::spinner(lx + lw - 40, py0 + 36, 13, draw::ACCENT);
+            skeleton_rows(lx + 16, py0 + 82, lw - 32, 3);
+            const char *l = "Knocking on port 8080 across your subnet...";
+            ImVec2 lt = draw::text_size(27, l);
+            draw::text(lx + (lw - lt.x) / 2, py0 + ph - 70, 27, draw::MUTED, l);
+        } else if (n > 0) {
+            char hdr[48];
+            uint64_t ago = g_seed_scan_at ? (ticks_ms() - g_seed_scan_at) / 1000 : 0;
+            snprintf(hdr, sizeof(hdr), "%d found - %llus ago", n, (unsigned long long)ago);
+            float hw = draw::text_size(24, hdr).x;
+            draw::text(lx + lw - 28 - hw, py0 + 24, 24, draw::MUTED, hdr);
+
+            const float rtop = 82, rh = 104, rg = 12;
+            int shown = 0;
+            for (int i = 0; i < n && i < 16; i++) {
+                float ry = py0 + rtop + shown * (rh + rg);
+                if (ry + rh > py0 + ph - 60) break;
+                Rect r{lx + 16, ry, lw - 32, rh};
+                g_seed_rects[i] = r;
+                bool focus = (g_seed_focus == COL_LIST) && i == g_seed_sel;
+                net_row(r, (char)('A' + i), seedsow_scan_at(i), "port 8080 - Seedsow Artemis server",
+                        "Answering", IM_COL32(126, 230, 184, 255), IM_COL32(60, 207, 145, 36),
+                        focus, i == g_seed_sel);
+                shown++;
+            }
+            draw::text(lx + 28, py0 + ph - 40, 23, draw::MUTED,
+                       "Press A on a console to connect. Nothing is sent yet.");
+        } else {
+            static const char *const steps[4][2] = {
+                {"1  Open Seedsow Lullaby on the Switch 2", "Its save must already carry Alula's Artemis Launcher"},
+                {"2  Launch the Artemis Launcher slot", "Pick it from the Lua Editor's slot list"},
+                {"3  Press Y on the launcher", "That starts its HTTP server on port 8080"},
+                {"4  Press A to scan", "Or press + to type the console's address by hand"},
+            };
+            howto(lx + 40, py0 + 50, lw - 80, "Find the console",
+                  "Seed7 looks for a Switch 2 answering on port 8080.", steps, 4);
+        }
+
+        // ---- right: the focused console, or what to do next ----
+        draw::panel(rx, py0, rw, ph);
+        float bh1 = 112, bh2 = 76;
+        float aby = py0 + ph - 28 - (bh1 + g + bh2 + g + bh2);
+        if (scanning) {
+            draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "SCANNING", true);
+            draw::spinner(rx + 60, py0 + 120, 34, draw::ACCENT);
+            draw::text(rx + 120, py0 + 96, 34, draw::TEXT, "Looking for the console", true);
+            draw::text_clip(rx + 120, py0 + 140, 24, draw::MUTED, "The screen stays responsive", rw - 150);
+            Hint hints[] = {{ACT_CIRCLE, "Home"}, {ACT_R1, "Switch tab"}};
+            draw_bottom(hints, 2);
+        } else if (n > 0) {
+            char cap[32];
+            snprintf(cap, sizeof(cap), "CONSOLE %c", (char)('A' + g_seed_sel));
+            draw::text(rx + 28, py0 + 22, 22, draw::MUTED, cap, true);
+            draw::text(ax, py0 + 64, 36, draw::TEXT, "Seedsow Artemis server", true);
+            draw::text(ax, py0 + 108, 24, draw::MUTED, "Answered the scan - ready to connect");
+            float ky = py0 + 164;
+            kv_row(ax, ky, aw, "Address", seedsow_scan_at(g_seed_sel), draw::TEXT); ky += 56;
+            kv_row(ax, ky, aw, "Port", "8080", draw::TEXT); ky += 56;
+            kv_row(ax, ky, aw, "Transport", "Wi-Fi (HTTP)", draw::TEXT);
+            g_seed_act_rects[0] = action(ax, aby, aw, bh1, ACT_CROSS, "Connect to this console",
+                                         "Opens the payload list - nothing is sent yet", true,
+                                         g_seed_focus == COL_ACTIONS && g_seed_act == 0, false, false);
+            g_seed_act_rects[1] = action(ax, aby + bh1 + g, aw, bh2, ACT_CROSS, "Scan again", nullptr,
+                                         false, g_seed_focus == COL_ACTIONS && g_seed_act == 1, false, false);
+            g_seed_act_rects[2] = action(ax, aby + bh1 + g + bh2 + g, aw, bh2, ACT_OPTIONS,
+                                         "Enter an IP by hand", nullptr, false,
+                                         g_seed_focus == COL_ACTIONS && g_seed_act == 2, false, false);
+            Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Connect"},
+                            {ACT_OPTIONS, "Enter IP"}, {ACT_R1, "Switch tab"}};
+            draw_bottom(hints, 4);
+        } else {
+            draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "NEXT", true);
+            draw::text(ax, py0 + 70, 28, draw::MUTED, "A scan takes a few seconds and");
+            draw::text(ax, py0 + 108, 28, draw::MUTED, "checks every address on your subnet.");
+            draw::text(ax, py0 + 164, 25, draw::MUTED, "Nothing answering? Press Y on the");
+            draw::text(ax, py0 + 196, 25, draw::MUTED, "Artemis Launcher to start its server.");
+            draw::text_clip(ax, py0 + 250, 23, draw::MUTED, seedsow_status(), aw);
+            // Only two actions here: there is no console to connect to yet.
+            g_seed_act_rects[0] = action(ax, aby + bh2 + g, aw, bh1, ACT_CROSS, "Scan Wi-Fi",
+                                         "Looks for port 8080 on your subnet", true,
+                                         g_seed_act == 0, false, false);
+            g_seed_act_rects[1] = action(ax, aby + bh2 + g + bh1 + g, aw, bh2, ACT_OPTIONS,
+                                         "Enter an IP by hand", nullptr, false, g_seed_act == 1, false, false);
+            Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Scan Wi-Fi"},
+                            {ACT_OPTIONS, "Enter IP"}, {ACT_R1, "Switch tab"}};
+            draw_bottom(hints, 4);
+        }
+        return;
+    }
+
+    // ====================== STAGE 3/4: pick + push ======================
+    draw::panel(lx, py0, lw, ph);
+    draw::text(lx + 28, py0 + 22, 22, draw::MUTED, "ARTEMIS PAYLOADS ON SD CARD", true);
+    char cnt[24];
+    snprintf(cnt, sizeof(cnt), "%d file%s", g_seed_payload_count, g_seed_payload_count == 1 ? "" : "s");
+    float cw2 = draw::text_size(24, cnt).x;
+    draw::text(lx + lw - 28 - cw2, py0 + 22, 24, draw::MUTED, cnt);
+
+    const float rtop = 82, rh = 104, rg = 12;
+    int vis = (int)((ph - rtop - 16) / (rh + rg));
+    if (vis < 1) vis = 1;
+    if (g_seed_list_sel < g_seed_first) g_seed_first = g_seed_list_sel;
+    if (g_seed_list_sel >= g_seed_first + vis) g_seed_first = g_seed_list_sel - vis + 1;
+    if (g_seed_first < 0) g_seed_first = 0;
+    for (int i = 0; i < vis; i++) {
+        int idx = g_seed_first + i;
+        if (idx >= g_seed_payload_count) break;
+        Rect r{lx + 16, py0 + rtop + i * (rh + rg), lw - 32, rh};
+        g_seed_rects[idx] = r;
+        bool focus = (g_seed_focus == COL_LIST) && idx == g_seed_list_sel && !busy;
+        file_row(r, g_seed_ents[idx], focus, idx == g_seed_list_sel);
+    }
+    if (g_seed_first > 0) draw::text(lx + lw / 2 - 6, py0 + rtop - 24, 22, draw::MUTED, "^");
+    if (g_seed_first + vis < g_seed_payload_count)
+        draw::text(lx + lw / 2 - 6, py0 + ph - 28, 22, draw::MUTED, "v");
+    if (g_seed_payload_count == 0) {
+        const char *a = "No Artemis payloads yet";
+        const char *b = "Upload an Artemis Payload .Seed7 from the web app, then come back.";
+        ImVec2 ta = draw::text_size(34, a, true), tb = draw::text_size(26, b);
+        draw::text(lx + (lw - ta.x) / 2, py0 + ph / 2 - 40, 34, draw::TEXT, a, true);
+        draw::text(lx + (lw - tb.x) / 2, py0 + ph / 2 + 10, 26, draw::MUTED, b);
+    }
+
+    // ---- right: Done, or the selected payload + the push button ----
+    draw::panel(rx, py0, rw, ph);
+    float bh = 120;
+    float aby = py0 + ph - 28 - bh;
+    if (show_done) {
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "DONE", true);
+        // seedsow_op_count() falls back to the built-in chain once the worker
+        // has freed the parsed payload, so report the index it actually
+        // reached instead of a total that no longer belongs to this push.
+        char l1[96];
+        snprintf(l1, sizeof(l1), "%d requests - %llu bytes", seedsow_index(),
+                 (unsigned long long)seedsow_bytes());
+        done_block(ax, py0 + 70, aw, "Pushed to the console", l1,
+                   "Close Seedsow and reopen it to run the payload.",
+                   "Press A at the launcher once it is back up.");
+        draw::text_clip(ax, py0 + 246, 23, draw::MUTED,
+                        g_seed_pushed[0] ? g_seed_pushed : seedsow_status(), aw);
+        g_seed_act_rects[0] = action(ax, aby, aw, bh, ACT_CROSS, "Push it again",
+                                     "Replays the same payload", true,
+                                     g_seed_focus == COL_ACTIONS, false, false);
+        Hint hints[] = {{ACT_UP, "Pick another"}, {ACT_CROSS, "Push again"},
+                        {ACT_SQUARE, "Change loader"}, {ACT_CIRCLE, "Home"}};
+        draw_bottom(hints, 4);
+    } else {
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "SELECTED", true);
+        bool can = g_seed_payload_count > 0;
+        if (can) {
+            const Seed7Entry &e = g_seed_ents[g_seed_list_sel];
+            float dy = py0 + 60;
+            draw_type_tags(ax, dy, e.types);
+            dy += 44;
+            draw::text_clip(ax, dy, 34, draw::TEXT, e.name, aw, true);
+            dy += 46;
+            char sz[32];
+            format_size(e.size, sz, sizeof(sz));
+            char facts[256];
+            if (e.header) snprintf(facts, sizeof(facts), "%d lines - %s - \"%s\"", e.lines, sz, e.title);
+            else snprintf(facts, sizeof(facts), "%d lines - %s", e.lines, sz);
+            draw::text_clip(ax, dy, 24, draw::MUTED, facts, aw);
+            dy += 36;
+            draw::text_clip(ax, dy, 23, draw::MUTED,
+                            "Replayed as HTTP requests against the launcher on port 8080.", aw);
+        } else {
+            draw::text(ax, py0 + 70, 26, draw::MUTED, "Add an Artemis Payload .Seed7");
+            draw::text(ax, py0 + 106, 26, draw::MUTED, "to the SD card, then come back.");
+        }
+        g_seed_act_rects[0] = action(ax, aby, aw, bh, ACT_CROSS, "Push to the console",
+                                     can ? "Writes the Seedsow save over Wi-Fi"
+                                         : "Pick an Artemis Payload first",
+                                     true, g_seed_focus == COL_ACTIONS, false, !can || busy);
+        if (sp == SEED_ERROR && !busy) {
+            float by = aby - 16 - 92;
+            draw::rect(ax, by, aw, 92, IM_COL32(255, 107, 107, 24), 12);
+            draw::frame(ax, by, aw, 92, IM_COL32(255, 107, 107, 120), 12, 1.4f);
+            draw::text(ax + 20, by + 16, 30, draw::ERR, "Last push failed", true);
+            draw::text_clip(ax + 20, by + 54, 22, draw::MUTED, seedsow_status(), aw - 40);
+        }
+        Hint hints[] = {{ACT_UP, "Choose payload"}, {ACT_CROSS, "Push"},
+                        {ACT_SQUARE, "Change loader"}, {ACT_CIRCLE, "Home"}};
+        draw_bottom(hints, 4);
+    }
+
+    // ---- PUSHING overlay ----
+    if (busy) {
+        scrim(150);
+        float cw = 1200, ch = 500, cx = (W - cw) / 2, cy = (H - ch) / 2;
+        draw::panel(cx, cy, cw, ch);
+        draw::text(cx + 48, cy + 40, 22, draw::ACCENT2, "STEP 3 OF 4 - PUSHING TO THE CONSOLE", true);
+        char el[32];
+        uint64_t nowms = ticks_ms();
+        unsigned long secs = (unsigned long)((g_seed_send_at && nowms > g_seed_send_at)
+                                             ? (nowms - g_seed_send_at) / 1000 : 0);
+        snprintf(el, sizeof(el), "%lu:%02lu", secs / 60, secs % 60);
+        ImVec2 et = draw::text_size(30, el, true);
+        draw::text(cx + cw - 48 - et.x, cy + 40, 30, draw::MUTED, el, true);
+        draw::text_clip(cx + 48, cy + 76, 40, draw::TEXT,
+                        g_seed_pushed[0] ? g_seed_pushed : "payload", cw - 96 - et.x - 24, true);
+
+        int done_n = seedsow_index(), total_n = seedsow_op_count();
+        float pct = total_n > 0 ? (float)done_n / (float)total_n : 0;
+        if (pct > 1) pct = 1;
+        char big[16];
+        snprintf(big, sizeof(big), "%d%%", (int)(pct * 100));
+        draw::text(cx + 48, cy + 142, 80, draw::TEXT, big, true);
+        char line[64];
+        snprintf(line, sizeof(line), "request %d of %d", done_n, total_n);
+        draw::text(cx + 230, cy + 180, 30, draw::MUTED, line);
+        char bs[64];
+        snprintf(bs, sizeof(bs), "%llu / %llu bytes", (unsigned long long)seedsow_bytes(),
+                 (unsigned long long)seedsow_total_bytes());
+        ImVec2 bts = draw::text_size(24, bs);
+        draw::text(cx + cw - 48 - bts.x, cy + 186, 24, draw::MUTED, bs);
+        float bx = cx + 48, by = cy + 240, bw = cw - 96, bh2 = 24;
+        draw::rect(bx, by, bw, bh2, draw::PANEL2, bh2 / 2);
+        if (pct > 0) draw::rect(bx, by, bw * pct, bh2, draw::ACCENT, bh2 / 2);
+        draw::text_clip(cx + 48, cy + 282, 24, draw::MUTED, seedsow_status(), cw - 96);
+        draw::text(cx + 48, cy + 316, 23, draw::ACCENT2,
+                   "Seedsow can hang for a minute or two. Leave both consoles alone.", true);
+        log_tail(cx + 48, cy + 360, cw - 96, seedsow_log(), 5);
+        Hint hints[] = {{ACT_NONE, ""}};
+        draw_bottom(hints, 0);
+    }
+}
 
 // ============================ HOME + RAIL + PREFLIGHT =====================
 static Tab home_target(int i) {
-    static const Tab t[7] = {TAB_LDN, TAB_JS, TAB_SAVE_UPDATER, TAB_ARTEMIS_LOADER, TAB_SEND, TAB_LIVE, TAB_CONNECT};
-    return t[i < 0 || i > 6 ? 0 : i];
+    static const Tab t[6] = {TAB_LDN, TAB_JS, TAB_ARTEMIS_LOADER, TAB_SEND, TAB_LIVE, TAB_CONNECT};
+    return t[i < 0 || i > 5 ? 0 : i];
 }
 void draw_home(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     bool wifi = s.ip[0] && strcmp(s.ip, "unknown") && strcmp(s.ip, "0.0.0.0");
     bool usb = u && u->initialized && u->pad_ready && u->kbd_ready;
+    (void)usb;
     float x = MARGIN, w = W - 2 * MARGIN, y = CONTENT_Y;
     draw::text(x, y, 44, draw::TEXT, "Choose a tool", true);
     draw::text(x, y + 54, 24, draw::MUTED, "Toolbox for Seedsow Lullaby and Civilization 7 Exploits", true);
-    struct HCard { const char *title; const char *sub; };
-    static const HCard cards[4] = {
-        {"Civ 7 - LDN Chat Injection", "Send a payload over LDN to Civ 7"},
-        {"Civ 7 - Remote JS Loader", "Code injection via Civ 7's RemoteJSLoader"},
-        {"Seedsow - Save Updater", "Add Alula's Artemis Launcher to a Seedsow Lua Editor save"},
-        {"Seedsow - Artemis Loader", "Push scripts to the Artemis Loader"},
+
+    struct HCard { const char *title; const char *sub; ImU32 accent; ImU32 tint; int glyph; };
+    static const HCard cards[3] = {
+        {"Civ 7 - LDN Chat Injection", "Send a payload over LDN to Civ 7",
+         IM_COL32(217, 182, 94, 255), IM_COL32(217, 182, 94, 34), 0},
+        {"CIV 7 - RemoteJSLoader", "Push scripts to CIV 7's RemoteJSLoader",
+         IM_COL32(196, 166, 255, 255), IM_COL32(140, 90, 255, 42), 1},
+        {"Seedsow - Artemis Loader", "Push scripts to the Artemis Loader",
+         IM_COL32(150, 220, 255, 255), IM_COL32(60, 150, 220, 48), 1},
     };
-    // What each tool needs to work, so a dead-end tool is visible from Home.
-    static const unsigned char need_usb[4]  = {0, 0, 1, 0};
-    static const unsigned char need_wifi[4] = {0, 1, 1, 1};
-    float gy = y + 112, gap = 24, cw = (w - gap) / 2, ch = 206;
-    for (int i = 0; i < 4; i++) {
-        Rect r{x + (i % 2) * (cw + gap), gy + (i / 2) * (ch + gap), cw, ch};
+    static const unsigned char need_wifi[3] = {0, 1, 1};
+
+    auto dim = [](ImU32 c, int a) -> ImU32 { return (c & 0x00FFFFFFu) | ((unsigned)a << 24); };
+    ImDrawList *dl = draw::dl();
+
+    // The push/send arrow shared by the two remote loaders (Remote JS +
+    // Artemis): an arrow over a baseline, in `ink`. Colour tells them apart.
+    auto push_glyph = [&](float cx, float cy, ImU32 ink) {
+        dl->AddTriangleFilled(ImVec2(cx, cy - 22), ImVec2(cx - 13, cy - 6),
+                              ImVec2(cx + 13, cy - 6), ink);
+        dl->AddLine(ImVec2(cx, cy - 8), ImVec2(cx, cy + 12), ink, 4.0f);
+        dl->AddLine(ImVec2(cx - 20, cy + 22), ImVec2(cx + 20, cy + 22), ink, 4.0f);
+    };
+
+    float gy = y + 112, gap = 24, cw = (w - 2 * gap) / 3, ch = 436;
+    for (int i = 0; i < 3; i++) {
+        const HCard &c = cards[i];
+        Rect r{x + i * (cw + gap), gy, cw, ch};
         g_home_rects[i] = r;
         bool on = (g_home_sel == i);
+
         draw::rect(r.x, r.y, r.w, r.h, on ? IM_COL32(33, 45, 72, 255) : draw::PANEL2, 18);
-        draw::frame(r.x, r.y, r.w, r.h, on ? draw::ACCENT : draw::LINE, 18, on ? 2.4f : 1.2f);
-        draw::text_clip(r.x + 28, r.y + 26, 32, draw::TEXT, cards[i].title, r.w - 56, true);
-        draw::text_clip(r.x + 28, r.y + 82, 24, draw::MUTED, cards[i].sub, r.w - 56);
-        // readiness chips along the card's bottom edge
-        float dyp = r.y + r.h - 42, dxp = r.x + 28;
-        auto reqdot = [&](const char *lbl, bool ok) {
-            draw::dl()->AddCircleFilled(ImVec2(dxp + 6, dyp + 12), 6, ok ? draw::OK : draw::ERR, 16);
-            draw::text(dxp + 20, dyp, 20, ok ? draw::OK : draw::MUTED, lbl, true);
-            dxp += 20 + draw::text_size(20, lbl, true).x + 24;
-        };
-        if (need_wifi[i]) reqdot("Wi-Fi", wifi);
-        if (need_usb[i]) reqdot("USB", usb);
-        if (!need_wifi[i] && !need_usb[i])
-            draw::text(dxp, dyp, 20, draw::MUTED, "Local wireless - no Wi-Fi needed", true);
+        draw::frame(r.x, r.y, r.w, r.h, on ? c.accent : draw::LINE, 18, on ? 2.6f : 1.2f);
+        // A short accent rail down the card's left edge keys it to the tool.
+        dl->AddRectFilled(ImVec2(r.x + 2, r.y + 20), ImVec2(r.x + 6, r.y + ch - 20),
+                          dim(c.accent, on ? 255 : 150), 2);
+
+        // Icon tile. LDN uses the two-Switch logo bitmap (its own gold tile);
+        // the other tools get a solid accent tile with a dark glyph, so all
+        // three read as the same family. Focus shows via the card frame, the
+        // accent rail and the Open cue, not the tile.
+        float it = 96, ix = r.x + 32, iy = r.y + 40;
+        if (c.glyph == 0) {
+            gfx::blit_rgba(ix, iy, it, it, ldn_logo_rgba, ldn_logo_w, ldn_logo_h);
+        } else {
+            draw::rect(ix, iy, it, it, c.accent, 20);
+            push_glyph(ix + it / 2, iy + it / 2, draw::BG);
+        }
+
+        draw::text_clip(r.x + 32, r.y + 170, 34, draw::TEXT, c.title, r.w - 64, true);
+        draw::text_clip(r.x + 32, r.y + 216, 24, draw::MUTED, c.sub, r.w - 64);
+
+        // Divider, then a footer: readiness on the left, an Open affordance on
+        // the right in the tool's accent colour.
+        float dvy = r.y + ch - 92;
+        dl->AddLine(ImVec2(r.x + 32, dvy), ImVec2(r.x + r.w - 32, dvy), draw::LINE, 1.5f);
+        float fy = r.y + ch - 64;
+        bool ready = need_wifi[i] ? wifi : true;
+        const char *stat = need_wifi[i] ? (wifi ? "Wi-Fi connected" : "Wi-Fi off")
+                                        : "Local wireless";
+        dl->AddCircleFilled(ImVec2(r.x + 32 + 7, fy + 14), 7, ready ? draw::OK : draw::ERR, 20);
+        draw::text(r.x + 32 + 26, fy + 2, 22, ready ? draw::TEXT : draw::MUTED, stat, true);
+        const char *open = "Open";
+        float ow = draw::text_size(24, open, true).x;
+        float chv = draw::text_size(24, ">", true).x;
+        float ox = r.x + r.w - 32 - ow - 10 - chv;
+        ImU32 oc = on ? c.accent : dim(c.accent, 170);
+        draw::text(ox, fy + 2, 24, oc, open, true);
+        draw::text(ox + ow + 10, fy + 2, 24, oc, ">", true);
     }
-    float ty = gy + 2 * (ch + gap) + 6;
+
+    float ty = gy + ch + gap + 6;
     draw::text(x, ty, 22, draw::MUTED, "TOOLS", true);
     static const char *tl[3] = {"Scripts", "Live input", "Webapp"};
     float tw = (w - 2 * gap) / 3, th = 96;
     for (int i = 0; i < 3; i++) {
         Rect r{x + i * (tw + gap), ty + 36, tw, th};
-        g_home_rects[4 + i] = r;
-        bool on = (g_home_sel == 4 + i);
+        g_home_rects[3 + i] = r;
+        bool on = (g_home_sel == 3 + i);
         draw::rect(r.x, r.y, r.w, r.h, on ? IM_COL32(33, 45, 72, 255) : draw::PANEL2, 16);
         draw::frame(r.x, r.y, r.w, r.h, on ? draw::ACCENT : draw::LINE, 16, on ? 2.2f : 1.2f);
         ImVec2 ts = draw::text_size(28, tl[i], true);
@@ -3062,6 +3475,7 @@ void draw_home(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Open"}, {ACT_L1, ""}, {ACT_R1, ""}};
     draw_bottom(hints, 4);
 }
+
 void draw_rail(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     (void)s; (void)u;
     static const char *labels[4] = {"HOME", "SCRIPTS", "LIVE", "WEB"};
@@ -3132,12 +3546,11 @@ void draw_pre_modal(const Seed7AppSnapshot &s) {
     ldnui::scrim(180);
     int kind = g_pre_modal;
     bool net = (kind == 2 || kind == 3);
-    float cw = 1080, ch = kind == 1 ? 470 : kind == 4 ? 600 : 540;
+    float cw = 1080, ch = kind == 1 ? 470 : 540;
     float cx = (W - cw) / 2, cy = (H - ch) / 2;
     draw::panel(cx, cy, cw, ch);
     const char *title = kind == 1 ? "LDN injection"
-                      : kind == 2 ? "Civ 7 - Remote JS Loader"
-                      : kind == 3 ? "Seedsow - Artemis Loader" : "Seedsow - Save Updater";
+                      : kind == 2 ? "Civ 7 - Remote JS Loader" : "Seedsow - Artemis Loader";
     draw::text(cx + 40, cy + 26, 32, draw::TEXT, title, true);
     g_pre_guide_btn = {0, 0, 0, 0};
     g_pre_dns_btn = {0, 0, 0, 0};
@@ -3147,15 +3560,6 @@ void draw_pre_modal(const Seed7AppSnapshot &s) {
         draw_wrapped(cx + 40, cy + 200, 24, draw::MUTED, "LDN is local wireless; no router or 90DNS needed.", cw - 80, 30, 2);
         g_pre_guide_btn = {cx + 40, cy + ch - 104, cw - 80, 72};
         modal_action_btn(g_pre_guide_btn, ACT_SQUARE, "Open the Civ 7 LDN guide", true);
-    } else if (kind == 4) {
-        draw_wrapped(cx + 40, cy + 90, 24, draw::TEXT,
-            "If Seedsow crashed after install, reopen your launcher slot on Seedsow and click on \"Launch Server Only\".", cw - 80, 30, 3);
-        draw_wrapped(cx + 40, cy + 190, 24, draw::MUTED,
-            "Note that Seedsow can hang for a minute or two. After a successful installation, close Seedsow and reopen it; you should find Artemis Updater on the slot you selected.", cw - 80, 30, 5);
-        draw_wrapped(cx + 40, cy + 360, 24, draw::GOLD,
-            "This feature is unstable and should only be used if you installed the Lua Editor but not Artemis Launcher.", cw - 80, 30, 3);
-        g_pre_guide_btn = {cx + 40, cy + ch - 104, cw - 80, 72};
-        modal_action_btn(g_pre_guide_btn, ACT_SQUARE, "Open the Seedsow install guide", true);
     } else {
         const char *l1 = kind == 2
             ? "To use this tool, make sure your Switch 2 is on the same network as your Switch 1, and that you opened Civilization 7 and started the RemoteJSLoader."
@@ -3263,13 +3667,14 @@ void draw_menu() {
     } else if (g_menu == MENU_HELP) {
         draw::text(mx + 40, my + 32, 40, draw::TEXT, "Help", true);
         draw::text(mx + 40, my + 84, 22, draw::MUTED, "Pick a guide:", true);
-        static const char *HELP_DESCS[3] = {
+        static const char *HELP_DESCS[4] = {
             "Set up Civ 7 LDN chat injection (CivSwitch).",
-            "Install Artemis onto a Seedsow save slot.",
+            "Send scripts to Civ 7's RemoteJSLoader over Wi-Fi.",
+            "Push Artemis payloads to Seedsow over Wi-Fi.",
             "Point the Switch 2 at 90DNS so Nintendo can't nag you.",
         };
         float ry = my + 130, rh = 96, rg = 12;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             g_menu_item_rects[g_menu_item_count++] = {mx + 40, ry, mw - 80, rh};
             bool on = (i == g_help_sel);
             draw::rect(mx + 40, ry, mw - 80, rh, on ? IM_COL32(33,45,72,255) : draw::PANEL2, 14);
@@ -3372,8 +3777,8 @@ void menu_input(Input &in) {
                 if (g_menu_item_rects[i].hit(in.tx, in.ty)) { g_menu_sel = i; menu_activate(i); break; }
         }
     } else if (g_menu == MENU_HELP) {
-        if (in.up) g_help_sel = (g_help_sel + 2) % 3;
-        if (in.down) g_help_sel = (g_help_sel + 1) % 3;
+        if (in.up) g_help_sel = (g_help_sel + 3) % 4;
+        if (in.down) g_help_sel = (g_help_sel + 1) % 4;
         if (in.a) { help_open_doc(g_help_sel); g_menu = MENU_DOC; }
         if (in.b) g_menu = MENU_ROOT;
         if (in.touch) {
@@ -3420,13 +3825,15 @@ void set_tab(Tab t) {
     g_ldn_focus = COL_LIST;
     g_ldn_act = 0;
     g_js_focus = COL_LIST;
+    g_js_act = 0;
+    g_seed_focus = COL_LIST;
+    g_seed_act = 0;
     g_ldn_modal = LM_NONE;
     g_ldn_pending_tab = -1;
     if (g_tab == TAB_LIVE) enter_live();
     if (g_tab == TAB_LDN && !(g_pre_seen & 1u)) { g_pre_seen |= 1u; g_pre_modal = 1; g_pre_guide_doc = 0; }
-    else if (g_tab == TAB_JS && !(g_pre_seen & 2u)) { g_pre_seen |= 2u; g_pre_modal = 2; g_pre_guide_doc = 0; }
-    else if (g_tab == TAB_ARTEMIS_LOADER && !(g_pre_seen & 4u)) { g_pre_seen |= 4u; g_pre_modal = 3; g_pre_guide_doc = 1; }
-    else if (g_tab == TAB_SAVE_UPDATER && !(g_pre_seen & 8u)) { g_pre_seen |= 8u; g_pre_modal = 4; g_pre_guide_doc = 1; }
+    else if (g_tab == TAB_JS && !(g_pre_seen & 2u)) { g_pre_seen |= 2u; g_pre_modal = 2; g_pre_guide_doc = 1; }
+    else if (g_tab == TAB_ARTEMIS_LOADER && !(g_pre_seen & 4u)) { g_pre_seen |= 4u; g_pre_modal = 3; g_pre_guide_doc = 2; }
     else if (g_tab == TAB_LIVE && !usb_link_ready(usb_composite_status())) g_usb_modal = true;
 }
 
@@ -3551,10 +3958,10 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
         bool net = (g_pre_modal == 2 || g_pre_modal == 3);
         // Y jumps to the tool's guide; X (net popups) jumps to the 90DNS guide.
         if (in.y && g_pre_guide_doc >= 0) { open_help_doc(g_pre_guide_doc); g_menu = MENU_DOC; g_pre_modal = 0; return; }
-        if (net && in.x) { open_help_doc(2); g_menu = MENU_DOC; g_pre_modal = 0; return; }
+        if (net && in.x) { open_help_doc(3); g_menu = MENU_DOC; g_pre_modal = 0; return; }
         if (in.touch) {
             if (g_pre_guide_btn.hit(in.tx, in.ty) && g_pre_guide_doc >= 0) { open_help_doc(g_pre_guide_doc); g_menu = MENU_DOC; g_pre_modal = 0; return; }
-            if (net && g_pre_dns_btn.hit(in.tx, in.ty)) { open_help_doc(2); g_menu = MENU_DOC; g_pre_modal = 0; return; }
+            if (net && g_pre_dns_btn.hit(in.tx, in.ty)) { open_help_doc(3); g_menu = MENU_DOC; g_pre_modal = 0; return; }
             g_pre_modal = 0; return;
         }
         if (in.a || in.b) g_pre_modal = 0;
@@ -3568,37 +3975,38 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
     // instead of forcing a trip back through Home. Artemis's confirm sheet
     // keeps focus; LDN is routed through request_tab so a live lobby asks
     // before it is dropped.
-    if (g_tab != TAB_HOME && !g_art_confirm && (in.l || in.r)) {
+    if (g_tab != TAB_HOME && (in.l || in.r)) {
         static const Tab order[] = {TAB_SEND, TAB_LIVE, TAB_CONNECT, TAB_LDN,
-                                    TAB_JS, TAB_SAVE_UPDATER, TAB_ARTEMIS_LOADER};
+                                    TAB_JS, TAB_ARTEMIS_LOADER};
         int cur = 0;
-        for (int i = 0; i < 7; i++) if (order[i] == g_tab) { cur = i; break; }
-        int nx = in.r ? (cur + 1) % 7 : (cur + 6) % 7;
+        for (int i = 0; i < 6; i++) if (order[i] == g_tab) { cur = i; break; }
+        int nx = in.r ? (cur + 1) % 6 : (cur + 5) % 6;
         request_tab(order[nx]);
         return;
     }
 
     // B always returns to the main menu (local sub-modals keep it first).
-    if (in.b && g_tab != TAB_HOME && !g_art_confirm) { set_tab(TAB_HOME); return; }
+    if (in.b && g_tab != TAB_HOME) { set_tab(TAB_HOME); return; }
 
     switch (g_tab) {
         case TAB_HOME: {
             // Real grid nav: two 2-up card rows then a 3-up tools row, so Down
             // goes down instead of to the next card on the same row.
-            static const int rows[3][3] = {{0, 1, -1}, {2, 3, -1}, {4, 5, 6}};
-            static const int rowlen[3] = {2, 2, 3};
+            // Two 3-up rows: the tool cards, then the toolbox row under them.
+            static const int rows[2][3] = {{0, 1, 2}, {3, 4, 5}};
+            static const int rowlen[2] = {3, 3};
             int ri = 0, ci = 0;
-            for (int rr = 0; rr < 3; rr++)
+            for (int rr = 0; rr < 2; rr++)
                 for (int cc = 0; cc < rowlen[rr]; cc++)
                     if (rows[rr][cc] == g_home_sel) { ri = rr; ci = cc; }
             if (in.left) ci = ci > 0 ? ci - 1 : 0;
             if (in.right) ci = ci < rowlen[ri] - 1 ? ci + 1 : ci;
             if (in.up && ri > 0) { ri--; if (ci >= rowlen[ri]) ci = rowlen[ri] - 1; }
-            if (in.down && ri < 2) { ri++; if (ci >= rowlen[ri]) ci = rowlen[ri] - 1; }
+            if (in.down && ri < 1) { ri++; if (ci >= rowlen[ri]) ci = rowlen[ri] - 1; }
             g_home_sel = rows[ri][ci];
             if (in.a) set_tab(home_target(g_home_sel));
             if (in.touch) {
-                for (int i = 0; i < 7; i++)
+                for (int i = 0; i < 6; i++)
                     if (g_home_rects[i].hit(in.tx, in.ty)) { g_home_sel = i; set_tab(home_target(i)); break; }
             }
             break;
@@ -3625,6 +4033,9 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
             if (in.touch_up) live_key_release();
             break;
         case TAB_LDN: {
+            // Disabled when launched over a non-Civ 7 title: swallow all LDN
+            // input (B / shoulders, handled before this switch, still work).
+            if (ldn_over_foreign_title()) break;
             bool joined = ldn_route_joined();
             bool loader_sent = ldn_route_loader_sent();
 
@@ -3734,138 +4145,173 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
             }
             break;
         case TAB_JS: {
-            // Manual IP must work even when scanning found nothing. It used to
-            // sit after the !have_loader early-return, so + did nothing there.
+            // Manual IP must work in every state, including when a scan found
+            // nothing: it used to sit after the finder's early-return, so +
+            // did nothing there.
             if (in.plus) {
                 char buf[64];
                 if (ask_text("Loader IP", "Switch 2 address (port 9026), e.g. 192.168.1.50",
                              remote_js_loader_ip_str(), buf, sizeof(buf)))
                     remote_js_set_loader_ip(buf);
+                break;
             }
             if (!remote_js_have_loader()) {
+                // ---- STEP 1: the loader finder ----
                 int fcount = remote_js_loader_count();
-                if (in.y || in.x) remote_js_scan();
-                if (fcount > 0) {
-                    if (in.up) g_js_finder_sel = (g_js_finder_sel + fcount - 1) % fcount;
-                    if (in.down) g_js_finder_sel = (g_js_finder_sel + 1) % fcount;
-                    if (in.a) { remote_js_select_loader(g_js_finder_sel); set_toast("Connected to %s", remote_js_loader_at(g_js_finder_sel)); }
+                // Scanning is explicit: the on-screen Scan button (A) or touch,
+                // never a stray X/Y press.
+                // ZL matches the "Inject the loader (LDN tab)" button, which
+                // is only offered when the scan came back empty.
+                if (in.zl && fcount <= 0) { set_tab(TAB_LDN); break; }
+                if (fcount <= 0) g_js_focus = COL_ACTIONS;
+                if (g_js_focus == COL_LIST) {
+                    if (fcount > 0 && in.up) g_js_finder_sel = (g_js_finder_sel + fcount - 1) % fcount;
+                    if (fcount > 0 && in.down) g_js_finder_sel = (g_js_finder_sel + 1) % fcount;
+                    if (in.right) { g_js_focus = COL_ACTIONS; g_js_act = 0; }
+                    if (in.a && fcount > 0) js_finder_act(0, fcount);
+                } else {
+                    if (in.up) g_js_act = (g_js_act + 2) % 3;
+                    if (in.down) g_js_act = (g_js_act + 1) % 3;
+                    if (in.left && fcount > 0) g_js_focus = COL_LIST;
+                    if (in.a) js_finder_act(g_js_act, fcount);
                 }
                 if (in.touch) {
-                    for (int i = 0; i < fcount && i < 16; i++)
-                        if (g_js_finder_rects[i].hit(in.tx, in.ty)) { g_js_finder_sel = i; remote_js_select_loader(i); break; }
-                    if (g_js_finder_scan.hit(in.tx, in.ty)) remote_js_scan();
-                    if (g_js_finder_connect.hit(in.tx, in.ty) && fcount > 0) remote_js_select_loader(g_js_finder_sel);
+                    if (g_js_rescan_rect.hit(in.tx, in.ty)) {
+                        remote_js_scan();
+                    } else {
+                        bool hit = false;
+                        for (int i = 0; i < 3; i++)
+                            if (g_js_act_rects[i].hit(in.tx, in.ty)) {
+                                g_js_focus = COL_ACTIONS;
+                                g_js_act = i;
+                                js_finder_act(i, fcount);
+                                hit = true;
+                                break;
+                            }
+                        if (!hit)
+                            for (int i = 0; i < fcount && i < 16; i++)
+                                if (g_js_finder_rects[i].hit(in.tx, in.ty)) {
+                                    g_js_focus = COL_LIST;
+                                    g_js_finder_sel = i;
+                                    js_finder_act(0, fcount);
+                                    break;
+                                }
+                    }
                 }
                 break;
             }
             // The sending overlay is modal; the loader has no cancel path.
             if (remote_js_busy() && remote_js_phase() == RJS_SENDING) break;
 
-            bool have = remote_js_have_loader();
+            // ---- STEPS 2-4: pick a payload, send it ----
             int n = g_js_count;
             if (g_js_focus == COL_LIST) {
-                if (n > 0 && in.up) g_js_selected = (g_js_selected + n - 1) % n;
-                if (n > 0 && in.down) g_js_selected = (g_js_selected + 1) % n;
+                if (n > 0 && in.up) { g_js_selected = (g_js_selected + n - 1) % n; g_js_done_ack = true; }
+                if (n > 0 && in.down) { g_js_selected = (g_js_selected + 1) % n; g_js_done_ack = true; }
                 if (in.right && n > 0) g_js_focus = COL_ACTIONS;
                 if (in.a && n > 0) js_send_selected();
             } else {
                 if (in.left) g_js_focus = COL_LIST;
                 if (in.a) js_send_selected();
             }
-            if (in.x || in.y) { remote_js_reset(); remote_js_scan(); }
-            if (in.zl && !have) set_tab(TAB_LDN);
+            // Y/X drop the loader and look again -- "Change loader" on the strip.
+            if (in.x || in.y) { remote_js_reset(); remote_js_scan(); g_js_focus = COL_LIST; g_js_act = 0; }
             if (in.touch) {
                 if (g_js_scan_rect.hit(in.tx, in.ty)) {
                     remote_js_reset();
                     remote_js_scan();
+                    g_js_focus = COL_LIST;
+                    g_js_act = 0;
                 } else if (g_js_send_rect.hit(in.tx, in.ty)) {
+                    g_js_focus = COL_ACTIONS;
                     js_send_selected();
                 } else {
                     for (int i = 0; i < g_js_count; i++)
-                        if (g_js_row_rects[i].hit(in.tx, in.ty)) { g_js_selected = i; break; }
-                }
-            }
-            break;
-        }
-        case TAB_SAVE_UPDATER: {
-            if (g_art_confirm) {
-                if (in.up) g_art_confirm_sel = (g_art_confirm_sel + 2) % 3;
-                if (in.down) g_art_confirm_sel = (g_art_confirm_sel + 1) % 3;
-                if (in.a) {
-                    if (g_art_confirm_sel == 0) g_art_same_lan = !g_art_same_lan;
-                    else if (g_art_confirm_sel == 1) g_art_90dns = !g_art_90dns;
-                    else if (artemis_confirm_ready(s)) { g_art_confirm = false; artemis_send_usb(s); }
-                    else set_toast("Conditions not met");
-                }
-                if (in.b) g_art_confirm = false;
-                if (in.touch) {
-                    for (int i = 0; i < 2; i++)
-                        if (g_art_cb_rects[i].hit(in.tx, in.ty)) {
-                            g_art_confirm_sel = i;
-                            if (i == 0) g_art_same_lan = !g_art_same_lan; else g_art_90dns = !g_art_90dns;
+                        if (g_js_row_rects[i].hit(in.tx, in.ty)) {
+                            g_js_focus = COL_LIST;
+                            g_js_selected = i;
+                            g_js_done_ack = true;
+                            break;
                         }
-                    if (g_art_btn_rect.hit(in.tx, in.ty)) {
-                        g_art_confirm_sel = 2;
-                        if (artemis_confirm_ready(s)) { g_art_confirm = false; artemis_send_usb(s); }
-                        else set_toast("Conditions not met");
-                    }
                 }
-                break;
-            }
-            if (s.running) break;
-            if (in.up) g_art_sel = (g_art_sel + 4) % 5;
-            if (in.down) g_art_sel = (g_art_sel + 1) % 5;
-            if (in.a) artemis_activate(s);
-            if (in.touch) {
-                for (int i = 0; i < 5; i++)
-                    if (g_art_rects[i].hit(in.tx, in.ty)) { g_art_sel = i; artemis_activate(s); break; }
             }
             break;
         }
         case TAB_ARTEMIS_LOADER: {
-            if (seedsow_busy()) break;
+            if (seedsow_busy()) break;        // the pushing overlay is modal
+            if (in.plus) { seed_ask_ip(); break; }
             if (!g_seed_connected) {
-                if (in.y) seedsow_scan_start();
-                if (in.plus) {
-                    char o[64];
-                    if (ask_text("Seedsow console IP", "Launcher shows HTTP server at <ip>:8080", g_seed_ip, o, sizeof(o)))
-                        snprintf(g_seed_ip, sizeof(g_seed_ip), "%s", o);
-                }
+                // ---- STEPS 1-2: find a console, connect to it ----
                 int sn = seedsow_scan_count();
-                if (sn > 0) {
-                    if (in.up) g_seed_sel = (g_seed_sel + sn - 1) % sn;
-                    if (in.down) g_seed_sel = (g_seed_sel + 1) % sn;
-                    if (in.a) { snprintf(g_seed_ip, sizeof(g_seed_ip), "%s", seedsow_scan_at(g_seed_sel)); g_seed_connected = true; set_toast("Connected to %s", g_seed_ip); }
-                    if (in.touch) {
-                        for (int i = 0; i < sn && i < 8; i++)
-                            if (g_seed_rects[i].hit(in.tx, in.ty)) { g_seed_sel = i; snprintf(g_seed_ip, sizeof(g_seed_ip), "%s", seedsow_scan_at(i)); g_seed_connected = true; break; }
-                    }
-                } else if (in.a) {
-                    char o[64];
-                    if (ask_text("Seedsow console IP", "Launcher shows HTTP server at <ip>:8080", g_seed_ip, o, sizeof(o))) {
-                        snprintf(g_seed_ip, sizeof(g_seed_ip), "%s", o);
-                        if (seedsow_probe(g_seed_ip)) { g_seed_connected = true; set_toast("Connected to %s", g_seed_ip); }
-                        else set_toast("No Artemis server at %s:8080", g_seed_ip);
+                int nact = sn > 0 ? 3 : 2;
+                // Scanning is explicit (A on the Scan button or touch); X/Y
+                // no longer trigger a scan.
+                if (sn <= 0) g_seed_focus = COL_ACTIONS;
+                if (g_seed_focus == COL_LIST) {
+                    if (sn > 0 && in.up) g_seed_sel = (g_seed_sel + sn - 1) % sn;
+                    if (sn > 0 && in.down) g_seed_sel = (g_seed_sel + 1) % sn;
+                    if (in.right) { g_seed_focus = COL_ACTIONS; g_seed_act = 0; }
+                    if (in.a && sn > 0) seed_finder_act(0, sn);
+                } else {
+                    if (in.up) g_seed_act = (g_seed_act + nact - 1) % nact;
+                    if (in.down) g_seed_act = (g_seed_act + 1) % nact;
+                    if (in.left && sn > 0) g_seed_focus = COL_LIST;
+                    if (in.a) seed_finder_act(g_seed_act, sn);
+                }
+                if (in.touch) {
+                    if (g_seed_rescan_rect.hit(in.tx, in.ty)) {
+                        seedsow_scan_start();
+                    } else {
+                        bool hit = false;
+                        for (int i = 0; i < nact; i++)
+                            if (g_seed_act_rects[i].hit(in.tx, in.ty)) {
+                                g_seed_focus = COL_ACTIONS;
+                                g_seed_act = i;
+                                seed_finder_act(i, sn);
+                                hit = true;
+                                break;
+                            }
+                        if (!hit)
+                            for (int i = 0; i < sn && i < 16; i++)
+                                if (g_seed_rects[i].hit(in.tx, in.ty)) {
+                                    g_seed_focus = COL_LIST;
+                                    g_seed_sel = i;
+                                    seed_finder_act(0, sn);
+                                    break;
+                                }
                     }
                 }
                 break;
             }
-            int n = g_seed_payload_count;
-            int total = (n < 8 ? n : 8) + 1;
-            if (in.up) g_seed_list_sel = (g_seed_list_sel + total - 1) % total;
-            if (in.down) g_seed_list_sel = (g_seed_list_sel + 1) % total;
-            if (in.a) {
-                if (g_seed_list_sel < n) {
-                    seedsow_upload_file_start(g_seed_payloads[g_seed_list_sel], g_seed_ip);
-                    set_toast("Pushing %s...", g_seed_payloads[g_seed_list_sel]);
-                } else {
-                    g_seed_connected = false;
-                }
+            // ---- STEPS 3-4: pick a payload, push it ----
+            if (in.x || in.y) { seed_change_loader(); break; }
+            int pc = g_seed_payload_count;
+            if (g_seed_focus == COL_LIST) {
+                if (pc > 0 && in.up) { g_seed_list_sel = (g_seed_list_sel + pc - 1) % pc; g_seed_done_ack = true; }
+                if (pc > 0 && in.down) { g_seed_list_sel = (g_seed_list_sel + 1) % pc; g_seed_done_ack = true; }
+                if (in.right) { g_seed_focus = COL_ACTIONS; g_seed_act = 0; }
+                if (in.a && pc > 0) seed_push_selected();
+            } else {
+                if (in.left) g_seed_focus = COL_LIST;
+                if (in.a) seed_push_selected();
             }
             if (in.touch) {
-                for (int i = 0; i < n && i < 8; i++)
-                    if (g_seed_rects[i].hit(in.tx, in.ty)) { g_seed_list_sel = i; seedsow_upload_file_start(g_seed_payloads[i], g_seed_ip); break; }
-                if (g_seed_rects[8].hit(in.tx, in.ty)) g_seed_connected = false;
+                // Touching a payload row only selects it; the push needs the
+                // big button, so a stray tap can't write the Seedsow save.
+                if (g_seed_change_rect.hit(in.tx, in.ty)) {
+                    seed_change_loader();
+                } else if (g_seed_act_rects[0].hit(in.tx, in.ty)) {
+                    g_seed_focus = COL_ACTIONS;
+                    seed_push_selected();
+                } else {
+                    for (int i = 0; i < pc && i < 16; i++)
+                        if (g_seed_rects[i].hit(in.tx, in.ty)) {
+                            g_seed_focus = COL_LIST;
+                            g_seed_list_sel = i;
+                            g_seed_done_ack = true;
+                            break;
+                        }
+                }
             }
             break;
         }
@@ -3976,7 +4422,6 @@ extern "C" int seed7_ui_run(void) {
             case TAB_CONNECT: draw_connect(s, u); break;
             case TAB_LDN: draw_ldn(s, u); break;
             case TAB_JS: draw_js(s, u); break;
-            case TAB_SAVE_UPDATER: draw_save_updater(s, u); break;
             case TAB_ARTEMIS_LOADER: draw_artemis_loader(s, u); break;
         }
         if (g_overlay == OV_RUNNING) draw_running(s);
@@ -4006,7 +4451,6 @@ extern "C" int seed7_ui_run(void) {
     // a detached thread would outlive the process and corrupt the heap that
     // hbloader hands to the next launch -- the reopen crash. Now they are joined.
     remote_js_shutdown();
-    artemis_serve_stop();
     seedsow_stop();
     httpd_request_stop();
     temp_ftp_stop();

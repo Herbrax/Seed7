@@ -14,7 +14,7 @@ DATA        := data
 INCLUDES    := include/recurciv include vendor/stb
 APP_TITLE   := Seed7
 APP_AUTHOR  := Herbrax
-APP_VERSION := 0.1.0
+APP_VERSION := 1.0.0
 
 ARCH        := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 CFLAGS      := -g -Wall -Wextra -O2 -ffunction-sections -fdata-sections -std=gnu11 \
@@ -87,7 +87,7 @@ WEB_ASSETS := $(CURDIR)/include/web_assets.h
 MHD_LIB    := $(CURDIR)/.deps/switch/lib/libmicrohttpd.a
 FONTS_DATA := $(CURDIR)/source/fonts_data.c
 PRELOAD_DATA := $(CURDIR)/source/preload_data.c
-PRELOAD_SRC  := $(CURDIR)/payloads/CIV7-RemoteJSLoader.Seed7 $(CURDIR)/payloads/CIV7-Reach-Chat-Input.Seed7 $(CURDIR)/payloads/Seedsow-KaiHEN-Artemis.Seed7 $(CURDIR)/payloads/Seedsow-Update-Tutorial.md $(CURDIR)/payloads/90dns-tutorial.md $(CURDIR)/payloads/civswitch-tutorial.md $(CURDIR)/payloads/remotejsloader-persist.Seed7 $(CURDIR)/payloads/civswitch-kaihen-persist-20261201.Seed7 $(CURDIR)/payloads/civswitch-kaihen-persist-20261128.Seed7 $(CURDIR)/payloads/civswitch-kaihen-start-20261201.Seed7 $(CURDIR)/payloads/civswitch-kaihen-start-20261128.Seed7
+PRELOAD_SRC  := $(CURDIR)/payloads/CIV7-RemoteJSLoader.Seed7 $(CURDIR)/payloads/CIV7-Reach-Chat-Input.Seed7 $(CURDIR)/payloads/Seedsow-KaiHEN-Artemis.Seed7 $(CURDIR)/payloads/civ7-remotejs-tutorial.md $(CURDIR)/payloads/seedsow-artemis-tutorial.md $(CURDIR)/payloads/90dns-tutorial.md $(CURDIR)/payloads/civswitch-tutorial.md $(CURDIR)/payloads/CIV7-RemoteJSLoader-persist.Seed7 $(CURDIR)/payloads/civswitch-kaihen-persist-20261201.Seed7 $(CURDIR)/payloads/civswitch-kaihen-persist-20261128.Seed7 $(CURDIR)/payloads/civswitch-kaihen-start-20261201.Seed7 $(CURDIR)/payloads/civswitch-kaihen-start-20261128.Seed7
 
 all: $(BUILD)
 

@@ -1177,7 +1177,7 @@ int remote_js_list(char out[][128], int max) {
         bool seed7_js = false;
         if (!js) {
             const char *dot = strrchr(name, '.');
-            if (dot && (strcasecmp(dot, ".seed7") == 0 || strcasecmp(dot, ".sle") == 0)) {
+            if (dot && strcasecmp(dot, ".seed7") == 0) {
                 char path[PATH_MAX];
                 if (snprintf(path, sizeof(path), "%s/%s", SEED7_DIR, name) < (int)sizeof(path)) {
                     struct stat st;

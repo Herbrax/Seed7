@@ -32,7 +32,6 @@ Your Switch 2 is running **Seedsow Lullaby Demo** with **alula's Artemis Launche
 **Switch 1 (sender)**
 - Atmosphère CFW, hbmenu
 - Same Wi-Fi network as the Switch 2 (for Remote JS and Artemis)
-- No USB cable needed for the exploit chains
 
 **Switch 2 (target) — Civ 7 route**
 - Civilization VII cartridge
@@ -61,9 +60,8 @@ Your Switch 2 is running **Seedsow Lullaby Demo** with **alula's Artemis Launche
 |---|---|
 | **Civ 7 – LDN Chat Injection** | Scans for local LDN lobbies and injects the CivSwitch JS payload into Civ 7 chat. No router needed. |
 | **Civ 7 – Remote JS Loader** | Finds a Switch 2 running the RemoteJSLoader (`:9026`) over Wi-Fi and delivers JS payloads — persist, kaiHEN chain, etc. |
-| **Seedsow – Save Updater** | Installs alula's Artemis Launcher into an existing Seedsow Lua Editor save (no new save needed). |
 | **Seedsow – Artemis Loader** | Pushes Artemis payloads (kaiHEN launcher etc.) to a running Artemis server over Wi-Fi. |
-| **Scripts** | Lists `.Seed7` and `.SLE` files from the SD card and types them over USB HID. |
+| **Scripts** | Lists `.Seed7` files from the SD card and types them over USB HID. |
 | **Live Input** | Real-time keyboard and gamepad mirroring over USB. |
 | **Webapp** | Local HTTP server for uploading `.Seed7` files and self-updating the NRO from a browser. |
 
@@ -105,7 +103,6 @@ Switch 2: reboot → load save → KaiHEN launches
 | `---CIV7LDN` | LDN chat injection |
 | `---JS PAYLOAD` | TCP to the RemoteJSLoader (`:9026`) |
 | `---ARTEMIS PAYLOAD` | HTTP to the Artemis Launcher |
-| `---SLE` | Seedsow Lua Editor payload |
 
 JS Payload files support multi-step sends and inline asset expansion. See [Seed7-FORMAT.md](Seed7-FORMAT.md).
 
@@ -125,7 +122,7 @@ make dist   # → dist/switch/ SD-ready layout
 
 ## Self-update
 
-Point a browser or curl at the Webapp (`http://<switch1-ip>:6969`) and upload a new `seed7.nro`. The app closes; reopen it from hbmenu.
+Point a browser or curl at the Webapp (`http://<switch1-ip>:4267`) and upload a new `seed7.nro`. The app closes; reopen it from hbmenu.
 
 ```bash
 curl -X POST http://<switch1-ip>:6969/api/update --data-binary @seed7.nro
@@ -145,4 +142,4 @@ This project is built on top of a lot of public research and tooling. See [CREDI
 
 **Platform** — switchbrew/devkitPro, GNU libmicrohttpd, Dear ImGui, RecurCiv
 
-Built by [Herbrax](https://github.com/Herbrax). Related: [chiral-FTP](https://github.com/Herbrax/chiral-FTP).
+Built by [Herbrax (Simo Hakim)](https://github.com/Herbrax).

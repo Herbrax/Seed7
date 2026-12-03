@@ -17,7 +17,6 @@
 #include <unistd.h>
 
 #include "app.h"
-#include "artemis.h"
 #include "seed7.h"
 #include "seedsow.h"
 #include "debuglog.h"
@@ -154,8 +153,6 @@ static void add_meta(sb_t *b, const Seed7Payload *p, long long size) {
     sb_add(b, seed7_is_js(p) ? "true" : "false");
     sb_add(b, ",\"artemis\":");
     sb_add(b, seed7_is_artemis(p) ? "true" : "false");
-    sb_add(b, ",\"sle\":");
-    sb_add(b, seed7_is_sle(p) ? "true" : "false");
 }
 
 typedef struct {
@@ -693,31 +690,6 @@ static enum MHD_Result serve_asset(struct MHD_Connection *conn, const char *url)
         return reply_error(conn, 404, "not found");
     }
     return reply_error(conn, 404, "not found");
-}
-
-
-static enum MHD_Result api_artemis(struct MHD_Connection *conn) {
-    sb_t b = {0};
-    sb_add(&b, "{\"active\":");
-    sb_add(&b, artemis_serve_busy() ? "true" : "false");
-    sb_add(&b, ",\"phase\":");
-    sb_addf(&b, "%d", (int)artemis_phase());
-    sb_add(&b, ",\"port\":");
-    sb_addf(&b, "%u", (unsigned)artemis_port());
-    sb_add(&b, ",\"peer\":");
-    sb_json(&b, artemis_peer());
-    sb_add(&b, ",\"current\":");
-    sb_json(&b, artemis_current());
-    sb_add(&b, ",\"sent\":");
-    sb_addf(&b, "%llu", artemis_sent());
-    sb_add(&b, ",\"total\":");
-    sb_addf(&b, "%llu", artemis_total());
-    sb_add(&b, ",\"run\":");
-    sb_json(&b, artemis_run_id());
-    sb_add(&b, ",\"status\":");
-    sb_json(&b, artemis_status());
-    sb_add(&b, "}");
-    return reply_json(conn, 200, &b);
 }
 
 

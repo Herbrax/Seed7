@@ -24,12 +24,6 @@
 #define PLAIN_ENTER_HOLD_MS 40
 #define PLAIN_LINE_DELAY_MS 250
 
-/* Seedsow Lua Editor (.SLE): type a chunk, wait for the field, confirm with
- * Plus twice, then reopen the line editor with X for the next chunk. */
-#define SLE_PAD_HOLD_MS 300
-#define SLE_GAP_MS 1500
-#define SLE_SETTLE_MS 750
-
 static const Seed7PadReport kPadNeutral = {
     .buttons = 0,
     .hat = SWITCH_HAT_NOTHING,
@@ -42,26 +36,6 @@ static const Seed7PadReport kPadNeutral = {
 
 static const Seed7PadReport kPadA = {
     .buttons = SWITCH_BTN_A,
-    .hat = SWITCH_HAT_NOTHING,
-    .lx = SWITCH_STICK_MID,
-    .ly = SWITCH_STICK_MID,
-    .rx = SWITCH_STICK_MID,
-    .ry = SWITCH_STICK_MID,
-    .vendor = 0,
-};
-
-static const Seed7PadReport kPadPlus = {
-    .buttons = SWITCH_BTN_PLUS,
-    .hat = SWITCH_HAT_NOTHING,
-    .lx = SWITCH_STICK_MID,
-    .ly = SWITCH_STICK_MID,
-    .rx = SWITCH_STICK_MID,
-    .ry = SWITCH_STICK_MID,
-    .vendor = 0,
-};
-
-static const Seed7PadReport kPadX = {
-    .buttons = SWITCH_BTN_X,
     .hat = SWITCH_HAT_NOTHING,
     .lx = SWITCH_STICK_MID,
     .ly = SWITCH_STICK_MID,
@@ -97,43 +71,10 @@ bool seed7_macro_build(const Seed7Payload *payload, Seed7Macro *out, char *err, 
     size_t n = 0;
 
     /* A Civ7LDN-only payload has no keyboard/gamepad representation. */
-    if (!seed7_is_script(payload) && !seed7_is_text(payload) && !seed7_is_sle(payload)) {
+    if (!seed7_is_script(payload) && !seed7_is_text(payload)) {
         free(steps);
         snprintf(err, errlen, "this file is LDN-only; send it from the LDN tab");
         return false;
-    }
-
-    /* Seedsow Lua Editor: every line is one chunk typed into the line editor,
-     * then Plus, Plus, X to confirm and reopen it for the next line. */
-    if (seed7_is_sle(payload)) {
-        push(steps, cap, &n, SEED7_STEP_WAIT, SLE_SETTLE_MS, 0, 0, NULL);
-        for (int line = 0; line < payload->line_count; line++) {
-            int prev_key = -1;
-            const char *p = payload->lines[line];
-            for (; *p; p++) {
-                uint8_t modifier = 0;
-                uint8_t keycode = 0;
-                if (!seed7_ascii_to_hid((unsigned char)*p, &modifier, &keycode)) continue;
-                if (prev_key == (int)keycode)
-                    push(steps, cap, &n, SEED7_STEP_WAIT, KEY_GAP_MS, 0, 0, NULL);
-                push(steps, cap, &n, SEED7_STEP_KEYBOARD, KEY_HOLD_MS, modifier, keycode, NULL);
-                prev_key = keycode;
-            }
-            push(steps, cap, &n, SEED7_STEP_KEYBOARD, KEY_HOLD_MS, 0, 0, NULL);
-            push(steps, cap, &n, SEED7_STEP_GAMEPAD, SLE_PAD_HOLD_MS, 0, 0, &kPadPlus);
-            push(steps, cap, &n, SEED7_STEP_WAIT, SLE_GAP_MS, 0, 0, NULL);
-            push(steps, cap, &n, SEED7_STEP_GAMEPAD, SLE_PAD_HOLD_MS, 0, 0, &kPadPlus);
-            push(steps, cap, &n, SEED7_STEP_WAIT, SLE_GAP_MS, 0, 0, NULL);
-            if (line + 1 < payload->line_count) {
-                push(steps, cap, &n, SEED7_STEP_GAMEPAD, SLE_PAD_HOLD_MS, 0, 0, &kPadX);
-                push(steps, cap, &n, SEED7_STEP_WAIT, SLE_GAP_MS, 0, 0, NULL);
-                push(steps, cap, &n, SEED7_STEP_WAIT, SLE_SETTLE_MS, 0, 0, NULL);
-            }
-        }
-        push(steps, cap, &n, SEED7_STEP_WAIT, FINAL_RELEASE_MS, 0, 0, NULL);
-        out->steps = steps;
-        out->count = n;
-        return true;
     }
 
     if (seed7_is_script(payload)) {

@@ -158,6 +158,7 @@ static void *worker(void *arg) {
     rename("sdmc:/switch/Seed7/run.log", "sdmc:/switch/Seed7/run-prev.log");
     g_runlog = fopen("sdmc:/switch/Seed7/run.log", "w");
     run_log("worker start");
+    uint64_t last_usb_poll = 0;
     while (!g_stop) {
         char name[128];
         if (app_take_start(name, sizeof(name))) {
@@ -172,10 +173,21 @@ static void *worker(void *arg) {
             run_keyboard_test();
             continue;
         }
-        usb_composite_poll(now_ms());
+        // No cable: nothing can happen on usb:ds except a host showing up, so
+        // check its state once a second instead of hammering the USB service
+        // with ~1000 IPC calls a second. Once attached, go back to 1ms polling:
+        // enumeration SETUP packets and the gamepad stream need fast replies.
+        bool detached = usb_composite_status()->state == UsbState_Detached;
+        uint64_t now = now_ms();
+        if (!detached || now - last_usb_poll >= 1000) {
+            usb_composite_poll(now);
+            last_usb_poll = now;
+        }
         live_tick();
         carry_tick();
-        svcSleepThread(1000000ull);
+        // Still wake often enough that a payload start from the UI/web is
+        // picked up promptly, but not every millisecond while idle.
+        svcSleepThread(detached ? 10000000ull : 1000000ull);
     }
     run_log("worker stop");
     if (g_runlog) {

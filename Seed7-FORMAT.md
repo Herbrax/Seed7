@@ -6,7 +6,7 @@ payload text. The app reads the header to pick a *mode*, then interprets the bod
 
 - **Encoding:** UTF-8. A UTF-8 BOM is tolerated. CRLF and LF both work.
 - **Maximum size:** 4 MiB (`SEED7_MAX_BYTES`).
-- **Extension:** `.Seed7` (case-insensitive). `.SLE` is a separate, headerless format.
+- **Extension:** `.Seed7` (case-insensitive).
 
 ---
 
@@ -43,9 +43,8 @@ a body whose first line starts with `@` is a **Script**, otherwise **Text**.
 | `Text` | Type each body line, then press Enter | USB HID keyboard |
 | `Civ7LDN` | Inject body lines into Civ 7 chat | LDN (local wireless) |
 | `Script` | Timed keyboard/gamepad macro (`@wait`, `@key`, `@pad`) | USB HID |
-| `JS Payload` | JavaScript for the CivSwitch Remote JS Loader (`:9026`) | Wi‑Fi |
+| `JS Payload` | JavaScript for the CivSwitch Remote JS Loader (`:9026`); shown as “CIV 7 Payload” in the app | Wi‑Fi |
 | `Artemis Payload` | Ordered HTTP operations for the Seedsow Artemis loader | Wi‑Fi (`:8080`) |
-| `SLE` (token) / `.SLE` (extension) | Seedsow line‑editor text chunks | USB HID |
 
 A file may carry two types (e.g. `Text - Civ7LDN`).
 
@@ -134,26 +133,7 @@ Neutral pad: `@pad 0 8 128 128 128 128`.
 
 ---
 
-## 6. `SLE` — Seedsow line editor (headerless)
-
-A `.SLE` file (or a `.Seed7` whose type is `SLE`) is a **bare list of text lines**,
-one per Seedsow line‑editor entry, each **≤ 32 characters**:
-
-```text
-local PC_IP="192.168.18.25";
-local TARGET_SLOT=9;
-local PC_PORT=39393;
-if debug and debug.sethook the
-…
-```
-
-The app types each line over USB, then presses **Plus, Plus, X** to confirm and
-re‑open the line editor. Current timing: 300 ms pad hold, 1500 ms gaps, 750 ms
-settle. Concatenating all lines reproduces the original source.
-
----
-
-## 7. `Artemis Payload` mode (Seedsow Artemis loader)
+## 6. `Artemis Payload` mode (Seedsow Artemis loader)
 
 A ordered set of HTTP operations replayed against the Seedsow Artemis launcher
 (`http://<console>:8080`).
@@ -180,11 +160,12 @@ verbatim. Each `PUT` must fit the launcher's body cap (~28,672 bytes per file).
 
 ---
 
-## 8. `JS Payload` mode (CivSwitch Remote JS Loader)
+## 7. `JS Payload` mode (CivSwitch Remote JS Loader)
 
-A text form of the CIVPAY1 `.payload` container. The app streams the JavaScript
-to a Switch 2 running the CivSwitch **Remote JS Loader** (TCP `:9026`), which
-evaluates raw JavaScript per TCP connection:
+A text form of the CIVPAY1 `.payload` container. The header token is
+`JS Payload` (the app labels this type **CIV 7 Payload**). The app streams the
+JavaScript to a Switch 2 running the CivSwitch **Remote JS Loader** (TCP
+`:9026`), which evaluates raw JavaScript per TCP connection:
 
 1. connect to `<ip>:<port>`
 2. write the JS body (UTF‑8)
@@ -196,7 +177,7 @@ base64 chunks → run) is just a sequence of messages, each sent over its own
 connection in file order.
 
 ```text
-remotejsloader-persist - JS Payload - desc:"boot-persistent trigger"
+CIV7-RemoteJSLoader-persist - JS Payload - desc:"boot-persistent trigger"
 ---BEGIN---
 ---ASSET template
 <base64 text — whitespace ignored, may wrap across lines>
@@ -238,7 +219,7 @@ A plain `.js` file in `Seed7/` is treated as a single raw message (no assets).
 
 ---
 
-## 9. Placement and shipped files
+## 8. Placement and shipped files
 
 All payloads live beside the app:
 
@@ -248,9 +229,11 @@ sdmc:/switch/Seed7/
     CIV7-RemoteJSLoader.Seed7
     CIV7-Reach-Chat-Input.Seed7
     Seedsow-KaiHEN-Artemis.Seed7
-    remotejsloader-persist.Seed7
+    CIV7-RemoteJSLoader-persist.Seed7
     civswitch-kaihen-persist-20261201.Seed7
     civswitch-kaihen-persist-20261128.Seed7
+    civswitch-kaihen-start-20261201.Seed7
+    civswitch-kaihen-start-20261128.Seed7
 ```
 
 On first launch the app writes any missing shipped payloads into
