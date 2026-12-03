@@ -1,0 +1,68 @@
+# Makes a release: Actions > New Release > Run workflow, with the version.
+#
+# It is checked first, then the .nro is built by switch.yml. Only if that
+# succeeds is anything changed, by tools/ci-release.sh: a tag v<version> and a
+# release holding seed7.nro. A failed build leaves everything as it was.
+#
+# A version that already has a tag: the file is added to that release, built
+# from the branch head. Fixes made since then need a new version.
+name: New Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, such as 1.0 or 1.0.1"
+        required: true
+        type: string
+      publish:
+        description: "Publish straight away (otherwise a draft, to read first)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Check the request
+        id: check
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="${INPUT_VERSION#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Version '$INPUT_VERSION' isn't usable: write MAJOR.MINOR or MAJOR.MINOR.PATCH, such as 1.0.1"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  switch:
+    needs: prepare
+    uses: ./.github/workflows/switch.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  release:
+    needs: [prepare, switch]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PUBLISH: ${{ inputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: seed7-nro
+          path: release-files
+          skip-decompress: true
+      - name: The tag and the release
+        run: bash tools/ci-release.sh release-files/seed7.nro

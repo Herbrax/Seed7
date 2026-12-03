@@ -1,0 +1,98 @@
+# The Switch .nro, in devkitPro's own container. Runs on a push to main and by
+# hand, with the .nro attached to the run; New Release (new-release.yml) runs it
+# to make a release.
+name: Switch
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, such as 1.0.1 (empty: the Makefile's)"
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ""
+      ref: # what to build, when it isn't what the run started from
+        type: string
+        default: ""
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - ".github/workflows/new-release.yml"
+
+# A newer push replaces this build; a release or a run by hand is never replaced.
+concurrency:
+  group: switch-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+permissions:
+  contents: read
+
+jobs:
+  switch:
+    runs-on: ubuntu-24.04
+    container: devkitpro/devkita64:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # devkitPro's package server sometimes refuses GitHub's machines (HTTP 403
+      # from its Cloudflare). Keep what a run downloaded and install that next
+      # time rather than asking the server again.
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/dkp-cache
+          key: switch-dkp-${{ github.run_id }}
+          restore-keys: switch-dkp-
+      - name: Packages
+        run: |
+          apt-get update
+          apt-get install -y git curl make gcc python3
+          mkdir -p /tmp/dkp-cache
+          # switch-dev is a group: -Q doesn't know it, -Qg does.
+          have() { dkp-pacman -Qg switch-dev > /dev/null 2>&1; }
+          # 1. Already in the image.
+          if have; then echo "switch-dev in the image"; exit 0; fi
+          # 2. The last run's packages, without the server.
+          if ls /tmp/dkp-cache/*.pkg.tar.* > /dev/null 2>&1 &&
+             dkp-pacman -U --noconfirm --needed /tmp/dkp-cache/*.pkg.tar.* &&
+             have; then
+            echo "installed from the cache"; exit 0
+          fi
+          # 3. The server, three times at most.
+          for attempt in 1 2 3; do
+            dkp-pacman -Sy --noconfirm --needed --cachedir /tmp/dkp-cache switch-dev && break
+            echo "::warning::pkg.devkitpro.org refused (attempt $attempt)"
+            sleep $((attempt * 30))
+          done
+          dkp-pacman -Qg switch-dev > /dev/null
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      # libmicrohttpd is built from source into .deps by tools/build-switch-deps.sh;
+      # keep it so a rebuild doesn't download and compile it again.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .deps/switch
+            .deps/src
+          key: switch-deps-${{ hashFiles('tools/build-switch-deps.sh') }}
+          restore-keys: switch-deps-
+      - name: Build
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ -n "${INPUT_VERSION}" ]]; then
+            make -j"$(nproc)" APP_VERSION="${INPUT_VERSION#v}"
+          else
+            make -j"$(nproc)"
+          fi
+      # The file itself, not in a zip; it names the artifact.
+      - uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          path: seed7.nro
+          if-no-files-found: error
