@@ -7,7 +7,7 @@ join itself.
 
 ## Before you start
 
-- **Two consoles.** Switch 2 runs **Civ 7** (the host/target). Switch 1 runs tbis tool.
+- **Two consoles.** Switch 2 runs **Civ 7** (the host/target). Switch 1 runs this tool.
 - **Airplane mode off** on both; local wireless enabled. No internet is needed
   for the LDN step.
 - **Supported Civ 7 build.** This route targets the version CivSwitch was built
@@ -51,3 +51,9 @@ Important : Make sure you followed proper method to setup 90DNS, if your console
 - **LDN unavailable:** the tool is not in **Applet mode / over Civ7**.
 - **Loader not reachable at `:9026`:** both consoles must be on the same real
   Wi-Fi; the LDN step is over.
+
+## Next step
+
+Injecting the loader is only the first half. Once the RemoteJSLoader is running
+inside Civ 7, switch to the **Civ 7 - Remote JS Loader** tool to send scripts
+over Wi-Fi - see the **Civ 7 - Remote JS Loader** guide.

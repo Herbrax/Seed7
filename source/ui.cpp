@@ -469,8 +469,9 @@ static short         g_doc_x[DOC_MAX_LINES];    // text x, px from content-left
 static unsigned char g_doc_mark[DOC_MAX_LINES]; // 0 none, 1 bullet dot, 2 quote bar
 static int g_doc_count = 0;
 static int g_doc_scroll = 0;
-static const char *HELP_DOCS[4] = {"civswitch-tutorial.md", "civ7-remotejs-tutorial.md", "seedsow-artemis-tutorial.md", "90dns-tutorial.md"};
-static const char *HELP_TITLES[4] = {"Civ 7 LDN (CivSwitch)", "Civ 7 - Remote JS Loader", "Seedsow - Artemis Loader", "90DNS on Switch 2"};
+static const char *HELP_DOCS[4] = {"CIV7-CivSwitch-tutorial.md", "CIV7-RemoteJs-tutorial.md", "Seedsow-Artemis-Tutorial.md", "90dns-tutorial.md"};
+static const char *HELP_TITLES[4] = {"Civ 7 - CivSwitch LDN", "Civ 7 - Remote JS Loader", "Seedsow - Artemis Loader", "90DNS on Switch 2"};
+static const int HELP_DOC_COUNT = (int)(sizeof(HELP_DOCS) / sizeof(HELP_DOCS[0]));
 
 // Font size + weight for a block kind (also used to wrap at load time so the
 // wrap width matches what actually gets drawn).
@@ -630,7 +631,7 @@ static void doc_emit(const char *text, int kind, float textX, float contX, int m
 
 static void help_open_doc(int idx) {
     g_doc_count = 0; g_doc_scroll = 0;
-    if (idx < 0 || idx > 2) return;
+    if (idx < 0 || idx >= HELP_DOC_COUNT) return;
     char path[1024];
     if (snprintf(path, sizeof(path), "%s/%s", SEED7_DIR, HELP_DOCS[idx]) >= (int)sizeof(path)) return;
     FILE *f = fopen(path, "rb");
@@ -725,7 +726,7 @@ static void help_open_doc(int idx) {
 // Load a guide and jump straight into the reader (used from the Help list and
 // from the pre-flight popups' "open guide" buttons).
 static void open_help_doc(int idx) {
-    if (idx < 0 || idx > 2) return;
+    if (idx < 0 || idx >= HELP_DOC_COUNT) return;
     g_help_sel = idx;
     help_open_doc(idx);
 }
