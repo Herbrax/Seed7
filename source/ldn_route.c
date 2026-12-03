@@ -69,6 +69,15 @@ static volatile bool g_status_run = false;
 static char g_status[256] = "idle";
 static char g_log[16384];
 
+/* Async LDN teardown (see ldn_route_stop_async below). Declared up here so the
+ * scan/join guards can reference them. */
+static pthread_mutex_t g_stopper_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t g_stopper_thread;
+static bool g_stopper_valid;
+static volatile bool g_stopping;
+static void ldn_teardown(void);
+static void reap_stopper(void);
+
 static void logf_(const char *fmt, ...) {
     pthread_mutex_lock(&g_lock);
     size_t used = strlen(g_log);
@@ -751,7 +760,17 @@ static int ldn_scan_all(void) {
     return g_net_count;
 }
 
+static bool refuse_while_stopping(void) {
+    if (g_stopping) {
+        set_status("LDN: still switching back to Wi-Fi, try again in a moment");
+        return true;
+    }
+    reap_stopper();
+    return false;
+}
+
 int ldn_route_scan(void) {
+    if (refuse_while_stopping()) return 0;
     if (g_active || g_scanning) return g_net_count;
     httpd_stop();
     if (!g_ldn_inited) {
@@ -776,6 +795,7 @@ static void *scan_thread_fn(void *arg) {
 }
 
 void ldn_route_scan_async(void) {
+    if (refuse_while_stopping()) return;
     if (g_active || g_scanning) return;
     g_join_failed = false;
     g_join_error[0] = '\0';
@@ -811,6 +831,7 @@ const LdnLobbyInfo *ldn_route_scan_item(int index) {
 }
 
 int ldn_route_join(int index) {
+    if (refuse_while_stopping()) return -2;
     if (g_active || g_scanning) return -2;
     if (index < 0 || index >= g_net_count) return -1;
     if (!g_infos[index].joinable) {
@@ -996,7 +1017,11 @@ static void *ldn_lobby_worker(void *arg) {
     set_status(ok ? "LDN: finished" : "LDN: stopped");
     logf_("LDN route finished: %s", ok ? "ok" : "failed");
 
-cleanup:
+cleanup:;
+    /* If we are here because of a stop, the stopper restarts httpd after
+     * ldnExit(). Starting it here too raced the stopper over httpd's single
+     * thread handle. Only restart it ourselves when the lobby ended on its own. */
+    bool stop_requested = g_stop;
     ldnDisconnect();
     ldnCloseStation();
     g_connected = false;
@@ -1008,7 +1033,7 @@ cleanup:
     char ip[64];
     local_ip(ip, sizeof(ip));
     app_set_ip(ip);
-    if (!httpd_running()) httpd_start(settings_load_port());
+    if (!stop_requested && !httpd_running()) httpd_start(settings_load_port());
     free(a);
     return NULL;
 }
@@ -1123,7 +1148,65 @@ static void close_lobby_socket(void) {
     }
 }
 
+/* Async teardown (UI path). Leaving LDN is slow: join the lobby worker,
+ * ldnDisconnect/CloseStation/Exit, then restart httpd while infrastructure
+ * Wi-Fi is still coming back -- several seconds. Doing that on the UI thread
+ * froze the whole app on "Continue to JS". The stopper thread does it instead;
+ * scan/join refuse while it runs, and shutdown joins it. */
+static void *stopper_fn(void *arg) {
+    (void)arg;
+    ldn_teardown();
+    g_stopping = false;
+    return NULL;
+}
+
+/* Join a finished stopper (or wait for a running one). Callable from the UI,
+ * the web API and exit, so the join is serialised. */
+static void reap_stopper(void) {
+    pthread_mutex_lock(&g_stopper_lock);
+    if (g_stopper_valid) {
+        pthread_join(g_stopper_thread, NULL);
+        g_stopper_valid = false;
+    }
+    pthread_mutex_unlock(&g_stopper_lock);
+}
+
+bool ldn_route_stopping(void) { return g_stopping; }
+
+void ldn_route_stop_async(void) {
+    pthread_mutex_lock(&g_stopper_lock);
+    if (g_stopping) { pthread_mutex_unlock(&g_stopper_lock); return; }  /* already going down */
+    if (g_stopper_valid) {   /* previous one finished: join it (instant) */
+        pthread_join(g_stopper_thread, NULL);
+        g_stopper_valid = false;
+    }
+    /* Signal everything right now so workers start winding down this frame. */
+    g_stop = true;
+    g_send_requested = false;
+    g_send_test = false;
+    close_lobby_socket();
+    g_stopping = true;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 128 * 1024);
+    int rc = pthread_create(&g_stopper_thread, &attr, stopper_fn, NULL);
+    pthread_attr_destroy(&attr);
+    if (rc == 0) {
+        g_stopper_valid = true;
+        pthread_mutex_unlock(&g_stopper_lock);
+    } else {
+        pthread_mutex_unlock(&g_stopper_lock);
+        ldn_teardown();  /* could not spawn: fall back to blocking */
+        g_stopping = false;
+    }
+}
+
 void ldn_route_stop(void) {
+    reap_stopper();  /* an async stop may be in flight: let it finish first */
+    ldn_teardown();
+}
+
+static void ldn_teardown(void) {
     g_stop = true;
     g_send_requested = false;
     g_send_test = false;
@@ -1194,6 +1277,7 @@ const char *ldn_route_log(void) {
 }
 
 void ldn_route_shutdown(void) {
+    reap_stopper();
     g_stop = true;
     g_send_requested = false;
     g_send_test = false;

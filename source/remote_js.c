@@ -83,6 +83,22 @@ static volatile bool g_scanning = false;
 static pthread_t g_thread;
 static bool g_valid = false;
 
+/* The socket the worker is currently blocked on (send path), so shutdown can
+ * shutdown() it and wake a parked send()/recv(). Guarded by g_lock. */
+static int g_active_fd = -1;
+
+static void set_active_fd(int fd) {
+    pthread_mutex_lock(&g_lock);
+    g_active_fd = fd;
+    pthread_mutex_unlock(&g_lock);
+}
+
+/* Unregister then close, so shutdown never touches a recycled descriptor. */
+static void close_active_fd(int fd) {
+    set_active_fd(-1);
+    close(fd);
+}
+
 static uint64_t now_ms(void) {
     return armTicksToNs(armGetSystemTick()) / 1000000ull;
 }
@@ -306,7 +322,9 @@ static int parse_ipv4(const char *s, uint32_t *out) {
     return 0;
 }
 
-/* net_connect_ipv4(): blocking connect with SO_SNDTIMEO = 8s. */
+/* net_connect_ipv4(): connect with an 8 s budget, polled in 250 ms slices so
+ * exit/cancel never waits on a loader that vanished. The socket is switched
+ * back to blocking (with SO_SNDTIMEO = 8 s) once connected. */
 static int net_connect_ipv4(const char *ip, uint16_t port) {
     uint32_t addr;
     if (parse_ipv4(ip, &addr) != 0) return -2;
@@ -325,20 +343,41 @@ static int net_connect_ipv4(const char *ip, uint16_t port) {
     sa.sin_port = (uint16_t)(((port >> 8) & 0xff) | ((port & 0xff) << 8));
     sa.sin_addr.s_addr = addr;
 
+    int fl = fcntl(fd, F_GETFL, 0);
+    fcntl(fd, F_SETFL, fl | O_NONBLOCK);
     if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
-        close(fd);
-        return -3;
+        if (errno != EINPROGRESS) { close(fd); return -3; }
+        uint64_t deadline = now_ms() + 8000;
+        for (;;) {
+            if (rjs_cancelled() || now_ms() >= deadline) { close(fd); return -3; }
+            struct pollfd pfd = { .fd = fd, .events = POLLOUT, .revents = 0 };
+            int pr = poll(&pfd, 1, 250);
+            if (pr < 0 && errno != EINTR) { close(fd); return -3; }
+            if (pr > 0) {
+                int soerr = 0;
+                socklen_t el = sizeof(soerr);
+                if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &el) != 0 || soerr != 0) {
+                    close(fd);
+                    return -3;
+                }
+                break;
+            }
+        }
     }
+    fcntl(fd, F_SETFL, fl & ~O_NONBLOCK);
     return fd;
 }
 
-/* net_write_all(): retry short writes and EAGAIN/EWOULDBLOCK. */
+/* net_write_all(): retry short writes and EAGAIN/EWOULDBLOCK (SO_SNDTIMEO
+ * expiry), but give up as soon as we are cancelled -- otherwise a stalled
+ * loader would spin here forever and remote_js_shutdown() would never join. */
 static int net_write_all(int fd, const void *buf, size_t len) {
     const unsigned char *p = (const unsigned char *)buf;
     while (len > 0) {
+        if (rjs_cancelled()) return -1;
         ssize_t n = send(fd, p, len, 0);
         if (n < 0) {
-            if (errno == EAGAIN || errno == EWOULDBLOCK) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) continue;
             return -1;
         }
         if (n == 0) return -1;
@@ -719,6 +758,7 @@ static void *send_worker(void *argp) {
             ok = 0;
             break;
         }
+        set_active_fd(fd);
 
         pthread_mutex_lock(&g_lock);
         set_status_locked(RJS_SENDING, "Msg %d/%d: sending...", k + 1, total);
@@ -727,7 +767,7 @@ static void *send_worker(void *argp) {
         int sr = payload_send_msg(fd, &p, &p.msgs[k], err, sizeof(err));
         if (sr != 0) {
             shutdown(fd, SHUT_WR);
-            close(fd);
+            close_active_fd(fd);
             pthread_mutex_lock(&g_lock);
             set_status_locked(RJS_ERROR, "Send failed: %.150s", err);
             g_busy = false;
@@ -738,7 +778,7 @@ static void *send_worker(void *argp) {
 
         shutdown(fd, SHUT_WR);
         recv_loop(fd, k + 1, total);
-        close(fd);
+        close_active_fd(fd);
 
         if (rjs_cancelled()) { ok = 0; break; }
         svcSleepThread(MSG_PAUSE_NS);
@@ -812,13 +852,13 @@ static void *scan_worker(void *argp) {
     u64 deadline = now_ms() + 20000;
     int pass = 0;
     struct in_addr self_a; self_a.s_addr = ip;
-    while (now_ms() < deadline && g_loader_count == 0 && pass < 5) {
+    while (now_ms() < deadline && g_loader_count == 0 && pass < 5 && !rjs_cancelled()) {
         pass++;
         pthread_mutex_lock(&g_lock);
         set_status_locked(RJS_SCANNING, "Scanning %s (pass %d)...", inet_ntoa(self_a), pass);
         pthread_mutex_unlock(&g_lock);
 
-        for (unsigned base = 0; base < n && g_loader_count == 0; base += 8) {
+        for (unsigned base = 0; base < n && g_loader_count == 0 && !rjs_cancelled(); base += 8) {
             struct pollfd pfds[8];
             int idx[8];
             int nfds = 0;
@@ -843,7 +883,10 @@ static void *scan_worker(void *argp) {
                 nfds++;
             }
 
-            if (nfds > 0) poll(pfds, (nfds_t)nfds, 800);
+            /* 800 ms total, in 200 ms slices so cancel is noticed quickly. */
+            for (int w = 0; w < 4 && nfds > 0 && !rjs_cancelled(); w++) {
+                if (poll(pfds, (nfds_t)nfds, 200) != 0) break;
+            }
 
             for (int k = 0; k < nfds; k++) {
                 int fd = pfds[k].fd;
@@ -865,7 +908,7 @@ static void *scan_worker(void *argp) {
                 close(fd);
             }
         }
-        if (g_loader_count == 0) svcSleepThread(200ull * 1000ull * 1000ull);
+        if (g_loader_count == 0 && !rjs_cancelled()) svcSleepThread(200ull * 1000ull * 1000ull);
     }
 
     pthread_mutex_lock(&g_lock);
@@ -909,8 +952,14 @@ void remote_js_init(void) {
 }
 
 void remote_js_shutdown(void) {
+    /* Must leave no thread inside a BSD call: socketExit() in userAppExit runs
+     * right after, and hbloader reuses this process for the next launch. Set
+     * cancel and shutdown() the live socket so a parked send()/recv() returns;
+     * every wait in the workers is now sliced (<=250 ms) and checks cancel, so
+     * the join below is bounded. */
     pthread_mutex_lock(&g_lock);
     g_cancel = true;
+    if (g_active_fd >= 0) shutdown(g_active_fd, SHUT_RDWR);
     pthread_mutex_unlock(&g_lock);
     if (g_valid) { pthread_join(g_thread, NULL); g_valid = false; }
 }
@@ -918,6 +967,7 @@ void remote_js_shutdown(void) {
 void remote_js_scan(void) {
     pthread_mutex_lock(&g_lock);
     if (g_busy || g_scanning) { pthread_mutex_unlock(&g_lock); return; }
+    g_cancel = false;
     g_scanning = true;
     g_busy = true;
     set_status_locked(RJS_SCANNING, "Scanning Wi-Fi for the loader...");

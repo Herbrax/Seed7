@@ -37,6 +37,7 @@ void preload_payloads(void) {
     write_if_missing("Seedsow-KaiHEN-Artemis.Seed7", seed7_preload_seedsow_artemis, seed7_preload_seedsow_artemis_len);
     write_if_missing("Seedsow-Update-Tutorial.md", seed7_preload_doc_seedsow, seed7_preload_doc_seedsow_len);
     write_if_missing("90dns-tutorial.md", seed7_preload_doc_90dns, seed7_preload_doc_90dns_len);
+    write_if_missing("civswitch-tutorial.md", seed7_preload_doc_civswitch, seed7_preload_doc_civswitch_len);
     write_if_missing("remotejsloader-persist.Seed7", seed7_preload_rjs_persist, seed7_preload_rjs_persist_len);
     write_if_missing("civswitch-kaihen-persist-20261201.Seed7", seed7_preload_kaihen_persist_20261201, seed7_preload_kaihen_persist_20261201_len);
     write_if_missing("civswitch-kaihen-persist-20261128.Seed7", seed7_preload_kaihen_persist_20261128, seed7_preload_kaihen_persist_20261128_len);

@@ -30,14 +30,19 @@ u32 __nx_nv_transfermem_size = 3 * 1024 * 1024;
  * This is the one heavyweight thing the chiral base shares with chiral-ftp, and
  * it's why only those two apps crash on reopen. Uploads still work, just with
  * smaller windows. */
-/* Socket buffers. sb_efficiency sets the *size of the socket buffer pool*
- * (see libnx _bsdGetTransferMemSizeForConfig: efficiency * sum(max bufs)), and
- * num_bsd_sessions is the number of concurrent BSD IPC sessions (a blocking
- * poll/recv/connect holds one) - it does NOT cost transfer memory. The reference
- * sender uses socketInitializeDefault() (efficiency 4). Seed7 had halved that to
- * 2, which starves the buffer pool once httpd/temp-ftp/ldn are also open, so
- * ~400 KB JS chunks stall/drop and a multi-socket scan can't allocate. Keep the
- * libnx-default efficiency and give the background services more sessions. */
+/* Socket buffer pool. sb_efficiency sizes the BSD transfer-memory block (libnx
+ * _bsdGetTransferMemSizeForConfig: efficiency * sum(max bufs)); num_bsd_sessions
+ * is the count of concurrent BSD IPC sessions (a blocking poll/recv/connect
+ * holds one) and costs no transfer memory.
+ *
+ * KEEP THIS AT 4 / 8. On-device testing (Dec 2026, builds "test1" 4/8 vs
+ * "test2" 2/4) showed 2/4 drops/stalls payload sends once httpd + temp-ftp +
+ * the RemoteJS worker are all live -- the pool is too small. 4/8 sends cleanly.
+ *
+ * This is NOT the reopen-crash knob: the reopen crash was network worker threads
+ * still parked in a BSD call when socketExit() ran, fixed in remote_js.c (every
+ * wait sliced + cancel-aware) and the LDN teardown. 4/8 reopens fine. Do not
+ * "fix" a reopen crash by shrinking this; check the workers first. */
 static const SocketInitConfig s_socket_config = {
     .tcp_tx_buf_size     = 0x8000,    // 32 KB
     .tcp_rx_buf_size     = 0x10000,   // 64 KB
@@ -45,7 +50,7 @@ static const SocketInitConfig s_socket_config = {
     .tcp_rx_buf_max_size = 0x40000,   // 256 KB
     .udp_tx_buf_size     = 0x2400,
     .udp_rx_buf_size     = 0xA500,
-    .sb_efficiency       = 4,         // libnx default (matches the reference sender)
+    .sb_efficiency       = 4,         // confirmed: 2 stalls sends; keep at 4
     .num_bsd_sessions    = 8,         // httpd + temp-ftp + LDN + scan + send
     .bsd_service_type    = BsdServiceType_User,
 };

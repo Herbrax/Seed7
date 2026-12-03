@@ -28,7 +28,9 @@ int ldn_route_payload_lines(void);
 void ldn_route_send_loader(void);
 void ldn_route_send_test(void);
 void ldn_route_send_chat(const char *text);        /* send one chat line (typed) */
-void ldn_route_stop(void);
+void ldn_route_stop(void);          /* blocking teardown (exit/boot/web API) */
+void ldn_route_stop_async(void);    /* same teardown on a worker; UI stays live */
+bool ldn_route_stopping(void);      /* async teardown still running */
 void ldn_route_start(void);
 void ldn_route_shutdown(void);
 bool ldn_route_active(void);

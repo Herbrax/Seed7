@@ -2420,9 +2420,33 @@ static void js_row(const Rect &r, const char *name, bool focus, bool sel) {
 }
 
 
+// A full-width amber bar shown while infrastructure Wi-Fi is still coming back
+// (right after leaving LDN) or otherwise not connected. Returns the vertical
+// space it consumed, so callers can push their content down; 0 when hidden, so
+// the normal layout is unchanged. Drawn at CONTENT_Y.
+static float draw_wifi_banner(const Seed7AppSnapshot &s) {
+    // Visibility keys off "do we have a usable IP", not off the LDN stopper:
+    // the moment infrastructure Wi-Fi is back (IP refreshed above) the banner
+    // clears, even if the stopper thread is still finishing its httpd restart.
+    // ldn_route_stopping() only picks the wording.
+    bool wifi = s.ip[0] && strcmp(s.ip, "unknown") != 0 && strcmp(s.ip, "0.0.0.0") != 0;
+    if (wifi) return 0.0f;
+    bool stopping = ldn_route_stopping();
+
+    float x = MARGIN, w = W - 2 * MARGIN, y = CONTENT_Y, h = 60;
+    draw::rect(x, y, w, h, IM_COL32(255, 196, 64, 28), 14);
+    draw::frame(x, y, w, h, draw::ACCENT2, 14, 1.4f);
+    draw::spinner(x + 34, y + h / 2, 18, draw::ACCENT2);
+    const char *msg = stopping
+        ? "Leaving LDN - waiting for Wi-Fi connectivity to resume..."
+        : "Waiting for Wi-Fi connectivity to resume...";
+    draw::text(x + 72, y + (h - 26) / 2, 26, draw::ACCENT2, msg, true);
+    return h + 16;  // bar + gap below it
+}
+
 void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
-    (void)s; (void)u;
-    float x = MARGIN, w = W - 2 * MARGIN, y = CONTENT_Y;
+    (void)u;
+    float x = MARGIN, w = W - 2 * MARGIN, y = CONTENT_Y + draw_wifi_banner(s);
     draw::panel(x, y, w, H - BOTTOM - y - 16);
     draw::text(x + 28, y + 20, 34, draw::TEXT, "Find a RemoteJS Loader", true);
     draw::text_clip(x + 28, y + 66, 26, draw::MUTED,
@@ -2473,7 +2497,7 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     bool sending = busy && ph == RJS_SENDING;
 
     // ---- loader status strip ----
-    float stripY = CONTENT_Y, stripH = 96;
+    float stripY = CONTENT_Y + draw_wifi_banner(s), stripH = 96;
     draw::panel(x, stripY, w, stripH);
     float ix = x + 28, iy = stripY + (stripH - 64) / 2;
     ImU32 dotc = ph == RJS_ERROR ? draw::ERR : have ? draw::OK : busy ? draw::ACCENT2 : draw::MUTED;
@@ -3220,13 +3244,16 @@ void draw_menu() {
     } else if (g_menu == MENU_ABOUT) {
         draw::text(mx + 40, my + 32, 40, draw::TEXT, "About Seed7", true);
         const char *lines[] = {
-            "A Switch 1 homebrew that drives a Switch 2: it acts as a USB",
-            "keyboard and gamepad, and talks to the Civ 7 and Seedsow",
-            "exploitation stacks over Wi-Fi and local wireless.",
+            "A Switch 1 homebrew for sending payloads to a Switch 2",
+            "through the Civilization VII and Artemis exploits.",
             "",
-            "Pick a tool from Home. L / R switch tools, B returns Home,",
-            "press - for this menu, hold + to exit.",
             "",
+            "Civ 7 route: LDN inject -> RemoteJSLoader -> kaiHEN chain.",
+            "Seedsow route: Artemis Loader -> kaiHEN save payload.",
+            "",
+            "L/R cycle tools  |  B returns Home  |  - this menu  |  hold + exit",
+            "",
+            "Built by Herbrax. Credits: Gezine, s8n, alula, and many others.",
             "Unofficial and unaffiliated. Trademarks belong to their owners.",
         };
         int nlines = (int)(sizeof(lines) / sizeof(lines[0]));
@@ -3386,7 +3413,9 @@ void start_selected() {
 void set_tab(Tab t) {
     if (t == g_tab) return;
     if (g_tab == TAB_LIVE) leave_live();
-    if (g_tab == TAB_LDN) ldn_route_stop();  // leaving LDN stops the service
+    if (g_tab == TAB_LDN) ldn_route_stop_async();  // leaving LDN: tear down LDN
+                                                   // and bring Wi-Fi back on a
+                                                   // worker so the UI stays live
     g_tab = t;
     g_ldn_focus = COL_LIST;
     g_ldn_act = 0;
@@ -3449,8 +3478,10 @@ static bool ldn_capture_input(const Input &in) {
             int pend = g_ldn_pending_tab;
             g_ldn_modal = LM_NONE;
             g_ldn_pending_tab = -1;
-            ldn_route_stop();
+            // set_tab tears LDN down on a worker; if we're not switching tabs
+            // (pend < 0) do the async teardown ourselves so the UI stays live.
             if (pend >= 0 && pend != TAB_LDN) set_tab((Tab)pend);
+            else ldn_route_stop_async();
         } else if (stay) {
             g_ldn_modal = LM_NONE;
             g_ldn_pending_tab = -1;
@@ -3483,7 +3514,7 @@ static bool ldn_capture_input(const Input &in) {
     // Busy states: scanning / joining / injecting -> only cancel (B) is live.
     if (ldn_route_scanning() || (ldn_route_connected() && !ldn_route_joined()) ||
         ldn_route_injecting()) {
-        if (in.b || (in.touch && g_ldn_scan_rect.hit(in.tx, in.ty))) ldn_route_stop();
+        if (in.b || (in.touch && g_ldn_scan_rect.hit(in.tx, in.ty))) ldn_route_stop_async();
         return true;
     }
     return false;
@@ -3642,14 +3673,14 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
                 if (in.up) g_ldn_act = (g_ldn_act + na - 1) % na;
                 if (in.down) g_ldn_act = (g_ldn_act + 1) % na;
                 if (in.a) {
-                    if (g_ldn_act == 0) { ldn_route_stop(); set_tab(TAB_JS); }
+                    if (g_ldn_act == 0) { set_tab(TAB_JS); }  // set_tab tears LDN down async
                     else if (g_ldn_act == 1) ldn_route_send_loader();
                     else ldn_open_leave_confirm(-1);
                 }
                 if (in.y) ldn_route_send_loader();
                 if (in.b) ldn_open_leave_confirm(-1);
                 if (in.touch) {
-                    if (g_ldn_act_rects[0].hit(in.tx, in.ty)) { ldn_route_stop(); set_tab(TAB_JS); }
+                    if (g_ldn_act_rects[0].hit(in.tx, in.ty)) { set_tab(TAB_JS); }
                     else if (g_ldn_act_rects[1].hit(in.tx, in.ty)) ldn_route_send_loader();
                     else if (g_ldn_act_rects[2].hit(in.tx, in.ty)) ldn_open_leave_confirm(-1);
                 }
@@ -3883,8 +3914,13 @@ extern "C" int seed7_ui_run(void) {
             httpd_start(httpd_port());
         }
 
+        // Refresh the IP every 3s regardless of httpd: nifm stays up the whole
+        // session, and after an LDN teardown the web server is briefly down
+        // while Wi-Fi reconnects -- gating on httpd meant the IP (and the
+        // "Wi-Fi back" state the RemoteJS banner keys off) never updated until
+        // something else restarted httpd, so the banner stuck on forever.
         static uint64_t last_ip_refresh = 0;
-        if (httpd_running() && ticks_ms() - last_ip_refresh > 3000) {
+        if (ticks_ms() - last_ip_refresh > 3000) {
             char ip[64];
             local_ip(ip, sizeof(ip));
             app_set_ip(ip);
