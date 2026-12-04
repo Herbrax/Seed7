@@ -1,4 +1,10 @@
-# Seed7 1.0.0
+<p align="center"><img src="seed7.jpg" alt="Seed7" width="180"></p>
+
+<h1 align="center">Seed7</h1>
+
+[![Downloads](https://img.shields.io/github/downloads/Herbrax/seed7/v1.0.0/total?color=B5661E&label=downloads)](https://github.com/Herbrax/seed7/releases/tag/v1.0.0) [![Stars](https://img.shields.io/github/stars/Herbrax/seed7?color=B5661E&label=stars)](https://github.com/Herbrax/seed7/stargazers)
+
+https://github.com/user-attachments/assets/08d69396-266b-4413-a64f-e6459ebc0bf7
 
 The first release of **Seed7**: a Switch 1 homebrew that acts as a toolkit to
 send payloads to a Switch 2 running Civilization 7 or Seedsow Lullaby Demo.
@@ -106,6 +112,21 @@ Switch 2 side, not in the app.
 
 ---
 
+### Known issues and risks
+
+- **Seed7 can crash unexpectedly on the Switch 1 it runs on.** These crashes
+  happen inside the app itself, not in anything it sends — the Switch 2 is
+  not affected by a Seed7 crash. Fixes are planned for the next release.
+- **The FS exploit this chain uses on the Switch 2 is unstable and carries
+  brick risks.** Before you run the FS + kaiHEN chain, read
+  [BRICK_RISKS.md](https://github.com/s8n/CivSwitchFS-kaiHEN/blob/slop/BRICK_RISKS.md)
+  in the CivSwitchFS-kaiHEN repo for the failure modes and the precautions
+  that reduce them.
+- Seed7 is provided **as is**, with no warranty of any kind. You run it on
+  hardware you own and accept full responsibility for anything that happens
+  as a result.
+
+---
 ### Thanks
 
 Seed7 is a thin layer over a lot of public research. Full list in

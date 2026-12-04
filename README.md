@@ -86,7 +86,7 @@ Your Switch 2 is running **Seedsow Lullaby Demo** with **alula's Artemis Launche
 | `---TEXT` | Typed over USB HID |
 | `---SCRIPT` | USB HID macro (timed key/pad events) |
 | `---CIV7LDN` | LDN chat injection |
-| `---JS PAYLOAD` | TCP to the RemoteJSLoader (`:9026`); shown in the app as **CIV 7 Payload** |
+| `---CIV 7 PAYLOAD` | TCP to the RemoteJSLoader (`:9026`) |
 | `---ARTEMIS PAYLOAD` | HTTP to the Artemis Launcher |
 
 CIV 7 Payload files support multi-step sends and inline asset expansion. See [Seed7-FORMAT.md](Seed7-FORMAT.md).
