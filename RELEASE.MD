@@ -4,7 +4,7 @@
 
 [![Downloads](https://img.shields.io/github/downloads/Herbrax/seed7/v1.0.0/total?color=B5661E&label=downloads)](https://github.com/Herbrax/seed7/releases/tag/v1.0.0) [![Stars](https://img.shields.io/github/stars/Herbrax/seed7?color=B5661E&label=stars)](https://github.com/Herbrax/seed7/stargazers)
 
-https://github.com/user-attachments/assets/08d69396-266b-4413-a64f-e6459ebc0bf7
+https://github.com/user-attachments/assets/9f7c7fd9-d343-4de7-93eb-8bcd5d8e3fbc
 
 The first release of **Seed7**: a Switch 1 homebrew that acts as a toolkit to
 send payloads to a Switch 2 running Civilization 7 or Seedsow Lullaby Demo.
