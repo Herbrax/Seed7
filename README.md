@@ -63,7 +63,7 @@ Your Switch 2 is running **Seedsow Lullaby Demo** with **alula's Artemis Launche
 - **90DNS** set up on the console
 
 **Switch 2 (target) — Civ 7 route**
-- Civilization VII cartridge
+- Civilization VII cartridge (Switch 1 version)
 - Firmware 20.0.0–23.0.1
 - LDN lobby open in Civ 7
 - Seed7 on the Switch 1 must run in **applet mode** or over Civ 7 for LDN to work
