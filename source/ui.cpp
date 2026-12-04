@@ -3653,7 +3653,61 @@ void draw_launch_popup(void) {
     draw::panel(cx, cy, cw, ch);
     draw::text(cx + 40, cy + 26, 32, draw::TEXT, "Confirm launch", true);
     draw::text_clip(cx + 40, cy + 72, 22, draw::MUTED, g_launch_popup_name, cw - 80);
-    draw_wrapped(cx + 40, cy + 120, 25, draw::TEXT, g_launch_popup_text, cw - 80, 32, 14);
+    /* Split the popup on newlines and recognise the same markdown subset as
+     * the help-doc reader so the file author can write `#`/`##`/`###` for
+     * headings, `- ` for bullets, `---` for a rule, and plain text for body.
+     * doc_style() gives the matching colour + font size, so headings land in
+     * accent colours exactly like the readme viewer. */
+    float ty = cy + 130;
+    const char *p = g_launch_popup_text;
+    while (*p) {
+        const char *nl = p;
+        while (*nl && *nl != '\n') nl++;
+        char line[SEED7_POPUP_MAX];
+        size_t ll = (size_t)(nl - p);
+        if (ll >= sizeof(line)) ll = sizeof(line) - 1;
+        memcpy(line, p, ll);
+        line[ll] = '\0';
+        /* Skip leading whitespace for kind detection but preserve the trimmed
+         * text for rendering. */
+        char *t = line;
+        while (*t == ' ' || *t == '\t') t++;
+        int kind = DK_BODY;
+        const char *body = t;
+        float bullet_x = 0;
+        if (ll == 0) { ty += 20; p = *nl ? nl + 1 : nl; continue; }
+        if (t[0] == '#' && t[1] == '#' && t[2] == '#' && t[3] == ' ') { kind = DK_H3; body = t + 4; }
+        else if (t[0] == '#' && t[1] == '#' && t[2] == ' ') { kind = DK_H2; body = t + 3; }
+        else if (t[0] == '#' && t[1] == ' ') { kind = DK_H1; body = t + 2; }
+        else if ((t[0] == '-' || t[0] == '*' || t[0] == '+') && t[1] == ' ') {
+            kind = DK_BULLET; body = t + 2; bullet_x = 30;
+        } else if (t[0] == '-' && t[1] == '-' && t[2] == '-' && (t[3] == '\0' || t[3] == ' ')) {
+            /* Horizontal rule */
+            draw::rect(cx + 56, ty + 10, cw - 112, 2, draw::LINE, 0);
+            ty += 28;
+            p = *nl ? nl + 1 : nl;
+            continue;
+        }
+        float fsize; bool bold; ImU32 col;
+        doc_style(kind, &fsize, &bold, &col);
+        /* Popup has less headroom than the full doc reader; scale body/bullet
+         * down a touch so a 5-6 bullet popup fits without overflowing. */
+        if (kind == DK_BODY || kind == DK_BULLET) fsize = 30;
+        float adv = fsize * 1.34f;
+        if (kind == DK_BULLET) {
+            draw::rect(cx + 40 + bullet_x - 22, ty + fsize * 0.4f, 8, 8, draw::ACCENT, 4);
+        }
+        /* draw::text doesn't word-wrap, so use draw_wrapped for body/bullet
+         * (which can overflow); headings stay as one line. */
+        if (kind == DK_H1 || kind == DK_H2 || kind == DK_H3) {
+            draw::text(cx + 40, ty, fsize, col, body, bold);
+            ty += adv + 6;
+        } else {
+            draw_wrapped(cx + 40 + bullet_x, ty, fsize, col, body, cw - 80 - bullet_x, adv, 3);
+            ty += adv;
+        }
+        p = *nl ? nl + 1 : nl;
+    }
     float bw = (cw - 80 - 24) / 2, by = cy + ch - 108, bh = 76;
     g_launch_popup_rects[0] = action(cx + 40, by, bw, bh, ACT_CIRCLE, "Cancel",
                                      nullptr, false, g_launch_popup_sel == 0, true, false);

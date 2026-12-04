@@ -1,7 +1,7 @@
 remotejsloader-persist - CIV 7 Payload - desc:"CivSwitch Remote JS Loader persist - installs the boot-persistent trigger (writes the Civ 7 save once)"
 ---BEGIN---
 ---POPUP
-I confirm that my Switch 2:
+## I confirm that my Switch 2:
 - runs the firmware 23.0.1
 - This file will overwrite Civilization 7 save file
 ---ENDPOPUP

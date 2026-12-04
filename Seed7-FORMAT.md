@@ -41,13 +41,18 @@ present, launching the file first shows its text in a modal; **A** confirms and
 runs the payload, **B** cancels. The block is stripped before any mode handler
 sees the body, so it works for every type (Text, Script, Civ7LDN, CIV 7 Payload,
 Artemis Payload). Use it on files that touch risky state (save overwrites, FS
-exploits):
+exploits).
+
+The popup renders the same lightweight Markdown subset as the in-app readme
+viewer: `# H1`, `## H2`, `### H3` (colored headings), `- item` (bulleted item
+with a dot), `---` on its own line (horizontal rule), blank line = gap, anything
+else is body text. Each line is word-wrapped to the modal width:
 
 ```text
 <Title> - <Type>
 ---BEGIN---
 ---POPUP
-I confirm that my Switch 2:
+## I confirm that my Switch 2:
 - runs the firmware 23.0.1
 - Has a MicroSD with KaiHEN 20261201
 - the FS exploit has brick risks that I accept solely

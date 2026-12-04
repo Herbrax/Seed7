@@ -1,7 +1,7 @@
 civswitch-kaihen-persist-20261128 - CIV 7 Payload - desc:"CivSwitchFS-kaiHEN persist 20261128 - writes the Civ 7 save with KaiHEN loader"
 ---BEGIN---
 ---POPUP
-I confirm that my Switch 2:
+## I confirm that my Switch 2:
 - runs the firmware 23.0.1
 - Has a MicroSD with KaiHEN 20261128
 - This file will overwrite Civilization 7 save file
