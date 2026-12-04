@@ -127,7 +127,7 @@ What's new in each version is in [release.md](release.md).
 
 This project is built on top of a lot of public research and tooling. See [CREDITS.md](CREDITS.md) for the full list. Key people:
 
-**Civ 7 chain** — Gezine (CivSwitch, RemoteJSLoader), s8n (CivSwitchFS + kaiHEN), ItsNerisma (CivSwitchFS), n0llptr (remote_lua_loader), Slapah + Kurumuz (ns2jb port)
+**Civ 7 chain** — Gezine (CivSwitch, RemoteJSLoader), xiaolizi23 (civswitch-ldn-nx), s8n (CivSwitchFS + kaiHEN), ItsNerisma (CivSwitchFS), n0llptr (remote_lua_loader), Slapah + Kurumuz (ns2jb port)
 
 **Seedsow chain** — alula (Artemis Launcher), DialingSpoon527 (Seedsow Lua Editor), Malev0 (seedsow-fs-kaihen), rushinz (semi-untethered Lua port), ignotusbucius (seedsow2kaihen + kaihen-switch1-titles)
 

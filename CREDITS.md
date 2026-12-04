@@ -28,6 +28,9 @@ people. Huge thanks to:
 - **Gezine** — [Gezine/CivSwitch](https://github.com/Gezine/CivSwitch): the Civ 7
   RemoteJS loader and chat injection technique that the LDN and Remote JS screens
   drive.
+- **xiaolizi23** — [xiaolizi23/civswitch-ldn-nx](https://github.com/xiaolizi23/civswitch-ldn-nx):
+  the LDN frame format, sequence/counter handling, and FireCONN body that the
+  LDN screen's chat injection is modelled on.
 - **n0llptr** — [n0llptr/remote_lua_loader](https://github.com/n0llptr/remote_lua_loader).
 - **s8n** — [s8n/CivSwitchFS-kaiHEN](https://github.com/s8n/CivSwitchFS-kaiHEN):
   the CivSwitchFS + kaiHEN chain and the persist flow packaged as `CIV 7 Payload` modes.

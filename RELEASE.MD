@@ -133,9 +133,10 @@ Seed7 is a thin layer over a lot of public research. Full list in
 [CREDITS.md](https://github.com/Herbrax/seed7/blob/main/CREDITS.md); the
 people whose work this release ships against:
 
-- **Civ 7 chain** — **Gezine** (CivSwitch, Remote JS Loader), **s8n**
-  (CivSwitchFS + kaiHEN), **ItsNerisma** (CivSwitchFS), **n0llptr**
-  (`remote_lua_loader`), **Slapah** and **Kurumuz** (ns2jb port and fork).
+- **Civ 7 chain** — **Gezine** (CivSwitch, Remote JS Loader), **xiaolizi23**
+  (`civswitch-ldn-nx`, LDN chat injection), **s8n** (CivSwitchFS + kaiHEN),
+  **ItsNerisma** (CivSwitchFS), **n0llptr** (`remote_lua_loader`), **Slapah**
+  and **Kurumuz** (ns2jb port and fork).
 - **Seedsow chain** — **alula** (switch-artemis-launcher), **DialingSpoon527**
   (Seedsow Lua Editor, artemis-installer), **Malev0** (seedsow-fs-kaihen),
   **rushinz** (seedsow-semi-untethered), **ignotusbucius** (seedsow2kaihen,
