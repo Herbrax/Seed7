@@ -11,9 +11,15 @@
 
 <p align="center"><b>A Switch 1 homebrew for sending payloads to a Switch 2 through the Civilization VII and Artemis exploits.</b></p>
 
-Seed7 uses a Switch 1 running Atmosphère as the delivery platform for Switch 2 exploits. It drives two separate exploit chains — one through **Civilization 7**'s LDN chat injection (**CivSwitch**), one through **Seedsow Lullaby Demo**'s **Artemis Launcher** — both targeting the same goal: **kaiHEN running on the Switch 2.**
+Seed7 uses a Switch 1 running Atmosphère as the delivery platform for Switch 2 exploits. It drives two payload loaders running on the target: **CivSwitch RemoteJSLoader** inside **Civilization 7** (bootstrapped by an LDN chat injection) and **alula's Artemis Launcher** inside **Seedsow Lullaby Demo** (already installed in a save slot). Once a loader is up, Seed7 pushes payloads to it over Wi-Fi, including the semi-untethered **FS + kaiHEN** chain both routes carry.
 
 > This project stands on the shoulders of a lot of public research. Full credit in [CREDITS.md](CREDITS.md). Unofficial and unaffiliated — see [DISCLAIMER.md](DISCLAIMER.md).
+
+
+
+https://github.com/user-attachments/assets/08d69396-266b-4413-a64f-e6459ebc0bf7
+
+
 
 ---
 
