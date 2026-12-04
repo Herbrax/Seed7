@@ -386,6 +386,19 @@ static unsigned g_pre_seen = 0;
 static int  g_pre_modal = 0;      /* 1 LDN, 2 JS(net), 3 Seedsow(net) */
 static int  g_pre_guide_doc = -1; /* HELP_DOCS index the popup's "open guide" button jumps to */
 static bool g_usb_modal = false;
+
+/* Per-payload confirmation popup (set from the .Seed7 file's ---POPUP block).
+ * When pending != 0, the modal is shown and A/B dispatches to the right sender. */
+enum PayloadLaunch { PL_NONE = 0, PL_USB = 1, PL_JS = 2, PL_ARTEMIS = 3 };
+static int  g_launch_popup_pending = PL_NONE;
+static char g_launch_popup_text[SEED7_POPUP_MAX] = {0};
+static char g_launch_popup_name[160] = {0};
+static int  g_launch_popup_sel = 0; /* 0 = Cancel, 1 = Confirm (A) */
+static Rect g_launch_popup_rects[2];
+static bool launch_popup_gate(int action, const char *name);
+static void launch_popup_clear(void);
+void launch_popup_commit(void);
+void draw_launch_popup(void);
 static Rect g_home_rects[6];
 static Rect g_rail_rects[4];
 static Rect g_modal_close;
@@ -395,7 +408,7 @@ static inline bool usb_link_ready(const UsbCompositeStatus *u) {
 Rect g_ldn_scan_rect;
 Rect g_ldn_send_rect;
 Rect g_ldn_test_rect;
-Rect g_ldn_js_rect;    // stage 3: jump to the JS Payload tab
+Rect g_ldn_js_rect;    // stage 3: jump to the CIV 7 Payload tab
 Rect g_ldn_row_rects[24];
 int g_ldn_row_ent[24];   // network row -> scan item index
 int g_ldn_row_count = 0;
@@ -423,7 +436,7 @@ Rect g_ldn_err_rects[2];
 Rect g_ldn_modal_rects[2];
 uint64_t g_ldn_scan_at = 0;    // when the last scan completed (for "N s ago")
 
-// ---- JS Payload tab ----
+// ---- CIV 7 Payload tab ----
 Rect g_js_scan_rect;
 Rect g_js_reset_rect;
 Rect g_js_send_rect;
@@ -1104,7 +1117,7 @@ void draw_bottom(const Hint *hints, int n) {
         if (!hints[i].text || !hints[i].text[0]) continue;
         list[m++] = hints[i];
     }
-    bool allow_b = g_tab != TAB_HOME && g_pre_modal == 0 && !g_usb_modal && g_overlay == OV_NONE;
+    bool allow_b = g_tab != TAB_HOME && g_pre_modal == 0 && !g_usb_modal && g_overlay == OV_NONE && g_launch_popup_pending == PL_NONE;
     if (g_tab == TAB_LDN && g_ldn_modal != LM_NONE) allow_b = false;
     if (allow_b && m < 8) list[m++] = Hint{ACT_CIRCLE, "Return to Menu"};
     for (int i = 0; i < m; i++) x += draw::hint(x, y, list[i].a, list[i].text);
@@ -2558,6 +2571,7 @@ void js_send_selected() {
         }
         g_js_persist_armed = 0;         // second press within 6s: commit
     }
+    if (launch_popup_gate(PL_JS, name)) return;
     remote_js_send(name);
 }
 
@@ -3072,7 +3086,9 @@ static void seed_change_loader(void) {
 static void seed_push_selected(void) {
     if (seedsow_busy()) return;
     if (g_seed_payload_count <= 0 || g_seed_list_sel < 0 || g_seed_list_sel >= g_seed_payload_count) return;
-    snprintf(g_seed_pushed, sizeof(g_seed_pushed), "%s", g_seed_ents[g_seed_list_sel].name);
+    const char *name = g_seed_ents[g_seed_list_sel].name;
+    if (launch_popup_gate(PL_ARTEMIS, name)) return;
+    snprintf(g_seed_pushed, sizeof(g_seed_pushed), "%s", name);
     g_seed_send_at = ticks_ms();
     g_seed_done_ack = false;
     seedsow_upload_file_start(g_seed_pushed, g_seed_ip);
@@ -3603,6 +3619,74 @@ void draw_usb_modal(const UsbCompositeStatus *u) {
     Hint hints[] = {{ACT_CROSS, "Close"}, {ACT_CIRCLE, "Close"}};
     draw_bottom(hints, 2);
 }
+/* Per-payload confirmation popup. If the .Seed7 at `name` carries a ---POPUP
+ * body, store it and park the pending launch action; the caller bails and the
+ * modal takes over. Returns true when the launch is intercepted. */
+static bool launch_popup_gate(int action, const char *name) {
+    if (!name || !name[0]) return false;
+    char path[1024];
+    if (snprintf(path, sizeof(path), "%s/%s", SEED7_DIR, name) >= (int)sizeof(path)) return false;
+    Seed7Payload p;
+    if (!seed7_parse_file(path, &p)) return false;
+    bool has = p.popup[0] != '\0';
+    if (has) {
+        snprintf(g_launch_popup_text, sizeof(g_launch_popup_text), "%s", p.popup);
+        snprintf(g_launch_popup_name, sizeof(g_launch_popup_name), "%s", name);
+        g_launch_popup_pending = action;
+        g_launch_popup_sel = 0;
+    }
+    seed7_free(&p);
+    return has;
+}
+
+static void launch_popup_clear(void) {
+    g_launch_popup_pending = PL_NONE;
+    g_launch_popup_text[0] = '\0';
+    g_launch_popup_name[0] = '\0';
+    g_launch_popup_sel = 0;
+}
+
+void draw_launch_popup(void) {
+    using namespace ldnui;
+    scrim(210);
+    float cw = 1180, ch = 720, cx = (W - cw) / 2, cy = (H - ch) / 2;
+    draw::panel(cx, cy, cw, ch);
+    draw::text(cx + 40, cy + 26, 32, draw::TEXT, "Confirm launch", true);
+    draw::text_clip(cx + 40, cy + 72, 22, draw::MUTED, g_launch_popup_name, cw - 80);
+    draw_wrapped(cx + 40, cy + 120, 25, draw::TEXT, g_launch_popup_text, cw - 80, 32, 14);
+    float bw = (cw - 80 - 24) / 2, by = cy + ch - 108, bh = 76;
+    g_launch_popup_rects[0] = action(cx + 40, by, bw, bh, ACT_CIRCLE, "Cancel",
+                                     nullptr, false, g_launch_popup_sel == 0, true, false);
+    g_launch_popup_rects[1] = action(cx + 40 + bw + 24, by, bw, bh, ACT_CROSS, "Confirm",
+                                     nullptr, true, g_launch_popup_sel == 1, false, false);
+    Hint hints[] = {{ACT_CROSS, "Confirm"}, {ACT_CIRCLE, "Cancel"}};
+    draw_bottom(hints, 2);
+}
+
+/* Fire the actual launch deferred by launch_popup_gate(). Mirrors the three
+ * send paths exactly as if the popup had not been in the way. */
+void launch_popup_commit(void) {
+    int action = g_launch_popup_pending;
+    char name[160];
+    snprintf(name, sizeof(name), "%s", g_launch_popup_name);
+    launch_popup_clear();
+    if (action == PL_USB) {
+        if (!usb_link_ready(usb_composite_status())) { g_usb_modal = true; return; }
+        app_request_start(name);
+        set_toast("Starting in 5s - focus the target text field");
+        g_overlay = OV_RUNNING;
+    } else if (action == PL_JS) {
+        /* Persist arm/confirm handling already happened before the popup gate;
+         * the second A-press committed, so send directly. */
+        remote_js_send(name);
+    } else if (action == PL_ARTEMIS) {
+        snprintf(g_seed_pushed, sizeof(g_seed_pushed), "%s", name);
+        g_seed_send_at = ticks_ms();
+        g_seed_done_ack = false;
+        seedsow_upload_file_start(g_seed_pushed, g_seed_ip);
+    }
+}
+
 void open_menu() {
     g_menu = MENU_ROOT;
     g_menu_sel = 0;
@@ -3810,6 +3894,7 @@ void start_selected() {
         set_toast("Opened in Artemis Loader - sent over Wi-Fi, not USB");
         return;
     }
+    if (launch_popup_gate(PL_USB, g_entries[g_cursor].name)) return;
     if (!usb_link_ready(usb_composite_status())) { g_usb_modal = true; return; }
     app_request_start(g_entries[g_cursor].name);
     set_toast("Starting in 5s - focus the target text field");
@@ -3948,6 +4033,19 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
     }
 
     // Modals swallow input first.
+    if (g_launch_popup_pending) {
+        if (in.left || in.right) g_launch_popup_sel ^= 1;
+        bool confirm = false, cancel = false;
+        if (in.a) confirm = true;
+        if (in.b) cancel = true;
+        if (in.touch) {
+            if (g_launch_popup_rects[0].hit(in.tx, in.ty)) cancel = true;
+            else if (g_launch_popup_rects[1].hit(in.tx, in.ty)) confirm = true;
+        }
+        if (confirm) launch_popup_commit();
+        else if (cancel) launch_popup_clear();
+        return;
+    }
     if (g_usb_modal) {
         // Close itself the moment the cable is actually ready, so the modal
         // tracks the task instead of needing a dismiss press that lands the
@@ -4430,6 +4528,7 @@ extern "C" int seed7_ui_run(void) {
         if (g_menu != MENU_NONE) draw_menu();
         if (g_usb_modal) draw_usb_modal(u);
         if (g_pre_modal) draw_pre_modal(s);
+        if (g_launch_popup_pending) draw_launch_popup();
         draw_toast();
         frame_end();
         svcSleepThread(16000000ull);

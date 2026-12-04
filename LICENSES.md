@@ -29,7 +29,7 @@ their terms apply.
 
 | Payload | Derived from | Upstream licence |
 |---|---|---|
-| `Seedsow-KaiHEN-Artemis.Seed7` | seedsow-fs-kaihen (Malev0), seedsow-semi-untethered (rushinz) | see upstream |
+| `Seedsow-KaiHEN-Artemis-20261128.Seed7` | seedsow-fs-kaihen (Malev0), seedsow-semi-untethered (rushinz) | see upstream |
 | `CIV7-RemoteJSLoader.Seed7`, `CIV7-Reach-Chat-Input.Seed7` | CivSwitch (Gezine) | see upstream |
 | Artemis launcher files (served, not embedded) | alula/switch-artemis-launcher | see upstream |
 

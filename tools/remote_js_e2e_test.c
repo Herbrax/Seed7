@@ -6,7 +6,7 @@
  *   cc -O2 -I tools/host_stubs -I include -I source \
  *      tools/remote_js_e2e_test.c -o /tmp/rjs_e2e -lpthread
  * Run:
- *   /tmp/rjs_e2e payloads/civswitch-kaihen-persist.Seed7
+ *   /tmp/rjs_e2e payloads/civswitch-kaihen-persist-20261201.Seed7
  */
 #include <stdio.h>
 #include <stdlib.h>

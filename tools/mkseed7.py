@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""mkseed7.py - wrap a CIVPAY1 `.payload` in a `.Seed7` "JS Payload" file.
+"""mkseed7.py - wrap a CIVPAY1 `.payload` in a `.Seed7` "CIV 7 Payload" file.
 
 The `.Seed7` carries the EXACT `.payload` bytes (base64) inside a ---PAYLOAD---
 block, so the app decodes them and runs the same CIVPAY1 parser/sender as
 civ-payload-sender (payload.c / net.c / main.c). No re-interpretation.
 
-    <Title> - JS Payload - desc:"..."
+    <Title> - CIV 7 Payload - desc:"..."
     ---BEGIN---
     ---PAYLOAD---
     <base64 of the whole .payload file>
@@ -48,7 +48,7 @@ def from_payload(path, out, name=None, desc=None):
         raise SystemExit("payload too large to embed in a 4 MiB .Seed7")
     title = name if name else path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
     lines = [
-        '%s - JS Payload - desc:"%s"' % (_title(title), (desc or "CIVPAY1 container")),
+        '%s - CIV 7 Payload - desc:"%s"' % (_title(title), (desc or "CIVPAY1 container")),
         BEGIN,
         PAYLOAD_TAG,
         _b64_wrap(blob),

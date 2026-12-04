@@ -87,7 +87,7 @@ WEB_ASSETS := $(CURDIR)/include/web_assets.h
 MHD_LIB    := $(CURDIR)/.deps/switch/lib/libmicrohttpd.a
 FONTS_DATA := $(CURDIR)/source/fonts_data.c
 PRELOAD_DATA := $(CURDIR)/source/preload_data.c
-PRELOAD_SRC  := $(CURDIR)/payloads/CIV7-RemoteJSLoader.Seed7 $(CURDIR)/payloads/CIV7-Reach-Chat-Input.Seed7 $(CURDIR)/payloads/Seedsow-KaiHEN-Artemis.Seed7 $(CURDIR)/payloads/CIV7-RemoteJs-tutorial.md $(CURDIR)/payloads/Seedsow-Artemis-Tutorial.md $(CURDIR)/payloads/90dns-tutorial.md $(CURDIR)/payloads/CIV7-CivSwitch-tutorial.md $(CURDIR)/payloads/CIV7-RemoteJSLoader-persist.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-persist-20261201.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-persist-20261128.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-start-20261201.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-start-20261128.Seed7
+PRELOAD_SRC  := $(CURDIR)/payloads/CIV7-RemoteJSLoader.Seed7 $(CURDIR)/payloads/CIV7-Reach-Chat-Input.Seed7 $(CURDIR)/payloads/Seedsow-KaiHEN-Artemis-20261128.Seed7 $(CURDIR)/payloads/CIV7-RemoteJs-tutorial.md $(CURDIR)/payloads/Seedsow-Artemis-Tutorial.md $(CURDIR)/payloads/90dns-tutorial.md $(CURDIR)/payloads/CIV7-CivSwitch-tutorial.md $(CURDIR)/payloads/CIV7-RemoteJSLoader-persist.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-persist-20261201.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-persist-20261128.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-start-20261201.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-start-20261128.Seed7
 
 all: $(BUILD)
 

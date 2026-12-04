@@ -30,7 +30,7 @@ people. Huge thanks to:
   drive.
 - **n0llptr** — [n0llptr/remote_lua_loader](https://github.com/n0llptr/remote_lua_loader).
 - **s8n** — [s8n/CivSwitchFS-kaiHEN](https://github.com/s8n/CivSwitchFS-kaiHEN):
-  the CivSwitchFS + kaiHEN chain and the persist flow packaged as `JS Payload` modes.
+  the CivSwitchFS + kaiHEN chain and the persist flow packaged as `CIV 7 Payload` modes.
 - **ItsNerisma** — [ItsNerisma/CivSwitchFS](https://github.com/ItsNerisma/CivSwitchFS):
   the FS acquisition work this builds on.
 - **Slapah** and **Kurumuz** — the ns2jb filesystem port and improved fork used by

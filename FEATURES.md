@@ -17,8 +17,7 @@ Four primary tools (cards) plus a **TOOLS** row:
 | Card | Opens |
 |---|---|
 | **Civ 7 – LDN Chat Injection** | LDN screen |
-| **Civ 7 – Remote JS Loader** | RemoteJS screen |
-| **Seedsow – Save Updater** | Artemis sidecar installer |
+| **Civ 7 – Remote JS Loader** | Remote JS Loader screen |
 | **Seedsow – Artemis Loader** | Artemis HTTP payload push |
 
 Tools row: **Scripts**, **Live input**, **Webapp**.
@@ -27,10 +26,10 @@ Tools row: **Scripts**, **Live input**, **Webapp**.
 
 ## Scripts (USB macros)
 
-Lists `.Seed7` and `.SLE` files in `sdmc:/switch/Seed7/` and sends the selected
+Lists `.Seed7` files in `sdmc:/switch/Seed7/` and sends the selected
 one over USB HID.
 
-- Supports all USB‑deliverable modes: Text, Script, Civ7LDN/chat, SLE.
+- Supports all USB‑deliverable modes: Text, Script, Civ7LDN/chat.
 - **Artemis Payload** entries redirect to *Seedsow – Artemis Loader*.
 - If USB isn’t connected, starting a USB send opens the **USB modal**.
 - Detail pane previews the payload’s first lines and type tags.
@@ -45,13 +44,12 @@ Real‑time keyboard/gamepad over USB.
 - On‑screen keys and a gamepad surface.
 - **Carry Joy‑Cons**: mirror the Switch 1 controller to the Switch 2 (touchscreen
   used for the app UI while carrying).
-- Also drivable from the Webapp’s Live input tab.
 
 ---
 
 ## Webapp
 
-A local HTTP server (default port 6969, changeable in **Menu → Settings**) with a
+A local HTTP server (default port 4267, changeable in **Menu → Settings**) with a
 single minimal browser page:
 
 - **Upload `.Seed7`** — drag/drop or browse; only `.Seed7` is accepted; saved to
@@ -94,35 +92,20 @@ Sends JavaScript payloads over Wi‑Fi to a Switch 2 running the CivSwitch
 
 1. **Connect**: **Y** scans the LAN for loaders (a TCP connect probe on `:9026`)
    and lists them; **A** selects one; **+** types an IP (optionally `ip:port`).
-2. **Payload list**: `JS Payload` `.Seed7` files and plain `.js` files in
+2. **Payload list**: **CIV 7 Payload** `.Seed7` files and plain `.js` files in
    `sdmc:/switch/Seed7/`. **A** sends the selected payload.
 - The loader evaluates raw JavaScript per TCP connection: connect → write JS →
   half‑close → the console runs it and streams `log` back until it closes.
   `globalThis` survives between connections, so a multi‑step payload is sent as a
   sequence of messages in file order.
-- A `JS Payload` `.Seed7` is the text form of the CIVPAY1 `.payload` container:
+- A CIV 7 Payload `.Seed7` is the text form of the CIVPAY1 `.payload` container:
   `---PORT`/`---ASSET`/`---MSG` blocks, with `{{ASSET:name[@start+len]}}` tokens
   expanded at send time (see `Seed7-FORMAT.md`).
-- The **persist** payloads (`remotejsloader-persist.Seed7`,
-  `civswitch-kaihen-persist.Seed7`) write the Civ 7 save once; **A** arms the
-  write and a second **A** within 6 s confirms it.
+- The **persist** payloads (`CIV7-RemoteJSLoader-persist.Seed7`,
+  `civswitch-kaihen-persist-20261201.Seed7`,
+  `civswitch-kaihen-persist-20261128.Seed7`) write the Civ 7 save once; **A**
+  arms the write and a second **A** within 6 s confirms it.
 - Progress, status and a log tail are shown during a send.
-
----
-
-## Seedsow – Save Updater
-
-Installs **Alula’s Artemis Launcher** into an existing Seedsow Lua Editor save
-(no new save/transfer).
-
-- Fields: **Uploader slot**, **Launcher slot**, **Port**.
-- **Launch Server Only** starts the local TCP server for the uploader.
-- **INSTALL (review + send)**: writes the generated `.SLE`, starts the server and
-  types the uploader over USB. A confirmation names the same‑Wi‑Fi and 90DNS
-  requirements and gates the USB send.
-- On entry, a popup explains recovery (“Launch Server Only”), the possible hang,
-  and that the feature is unstable and only for editor‑only saves.
-- USB modal appears when the cable isn’t connected.
 
 ---
 
@@ -134,7 +117,7 @@ Pushes `Artemis Payload` scripts to the Seedsow Artemis launcher over Wi‑Fi.
    `nora2hax/seedsow`) and lists them; **A** selects one; **+** types an IP
    (validated via `/status`).
 2. **Payload list**: `Artemis Payload` `.Seed7` files (e.g.
-   `Seedsow-KaiHEN-Artemis.Seed7`). **A** pushes the selected payload; a
+   `Seedsow-KaiHEN-Artemis-20261128.Seed7`). **A** pushes the selected payload; a
    **Change loader** row returns to the connect stage.
 - Progress, current request and a log tail are shown. Payloads replay
   `PUT /save`, `DELETE /delete`, `POST /eval` in order.

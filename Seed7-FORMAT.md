@@ -34,6 +34,30 @@ payload text. The app reads the header to pick a *mode*, then interprets the bod
 If the header declares no recognised type, the app falls back to sniffing:
 a body whose first line starts with `@` is a **Script**, otherwise **Text**.
 
+### Optional `---POPUP` confirmation
+
+A `.Seed7` may open its body with a `---POPUP` / `---ENDPOPUP` block. When
+present, launching the file first shows its text in a modal; **A** confirms and
+runs the payload, **B** cancels. The block is stripped before any mode handler
+sees the body, so it works for every type (Text, Script, Civ7LDN, CIV 7 Payload,
+Artemis Payload). Use it on files that touch risky state (save overwrites, FS
+exploits):
+
+```text
+<Title> - <Type>
+---BEGIN---
+---POPUP
+I confirm that my Switch 2:
+- runs the firmware 23.0.1
+- Has a MicroSD with KaiHEN 20261201
+- the FS exploit has brick risks that I accept solely
+---ENDPOPUP
+...body...
+---END---
+```
+
+Up to 1024 bytes of text; must be the first thing after `---BEGIN---`.
+
 ---
 
 ## 2. Types at a glance
@@ -43,7 +67,7 @@ a body whose first line starts with `@` is a **Script**, otherwise **Text**.
 | `Text` | Type each body line, then press Enter | USB HID keyboard |
 | `Civ7LDN` | Inject body lines into Civ 7 chat | LDN (local wireless) |
 | `Script` | Timed keyboard/gamepad macro (`@wait`, `@key`, `@pad`) | USB HID |
-| `JS Payload` | JavaScript for the CivSwitch Remote JS Loader (`:9026`); shown as “CIV 7 Payload” in the app | Wi‑Fi |
+| `CIV 7 Payload` | JavaScript for the CivSwitch Remote JS Loader (`:9026`) | Wi‑Fi |
 | `Artemis Payload` | Ordered HTTP operations for the Seedsow Artemis loader | Wi‑Fi (`:8080`) |
 
 A file may carry two types (e.g. `Text - Civ7LDN`).
@@ -160,12 +184,12 @@ verbatim. Each `PUT` must fit the launcher's body cap (~28,672 bytes per file).
 
 ---
 
-## 7. `JS Payload` mode (CivSwitch Remote JS Loader)
+## 7. `CIV 7 Payload` mode (CivSwitch Remote JS Loader)
 
 A text form of the CIVPAY1 `.payload` container. The header token is
-`JS Payload` (the app labels this type **CIV 7 Payload**). The app streams the
-JavaScript to a Switch 2 running the CivSwitch **Remote JS Loader** (TCP
-`:9026`), which evaluates raw JavaScript per TCP connection:
+`CIV 7 Payload`. The app streams the JavaScript to a Switch 2 running the
+CivSwitch **Remote JS Loader** (TCP `:9026`), which evaluates raw JavaScript
+per TCP connection:
 
 1. connect to `<ip>:<port>`
 2. write the JS body (UTF‑8)
@@ -177,7 +201,7 @@ base64 chunks → run) is just a sequence of messages, each sent over its own
 connection in file order.
 
 ```text
-CIV7-RemoteJSLoader-persist - JS Payload - desc:"boot-persistent trigger"
+CIV7-RemoteJSLoader-persist - CIV 7 Payload - desc:"boot-persistent trigger"
 ---BEGIN---
 ---ASSET template
 <base64 text — whitespace ignored, may wrap across lines>
@@ -228,7 +252,7 @@ sdmc:/switch/seed7.nro
 sdmc:/switch/Seed7/
     CIV7-RemoteJSLoader.Seed7
     CIV7-Reach-Chat-Input.Seed7
-    Seedsow-KaiHEN-Artemis.Seed7
+    Seedsow-KaiHEN-Artemis-20261128.Seed7
     CIV7-RemoteJSLoader-persist.Seed7
     civswitch-kaihen-persist-20261201.Seed7
     civswitch-kaihen-persist-20261128.Seed7

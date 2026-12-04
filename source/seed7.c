@@ -105,7 +105,7 @@ static int parse_header(const char *line, char *title, size_t title_size,
         if (strcasecmp(tok, "Text") == 0) types |= SEED7_TYPE_TEXT;
         else if (strcasecmp(tok, "Civ7LDN") == 0) types |= SEED7_TYPE_CIV7LDN;
         else if (strcasecmp(tok, "Script") == 0) types |= SEED7_TYPE_SCRIPT;
-        else if (strcasecmp(tok, "JS Payload") == 0) types |= SEED7_TYPE_JS;
+        else if (strcasecmp(tok, "CIV 7 Payload") == 0) types |= SEED7_TYPE_JS;
         else if (strcasecmp(tok, "Artemis Payload") == 0) types |= SEED7_TYPE_ARTEMIS;
         if (!next) break;
         p = next + 3;
@@ -212,6 +212,32 @@ bool seed7_parse_file(const char *path, Seed7Payload *out) {
         lines[n++] = raw[i];
     }
     free(raw);
+
+    /* Optional ---POPUP / ---ENDPOPUP block at the top of the body.
+     * The text in between is kept verbatim (newline-joined) and the block is
+     * removed from the lines[] array so downstream consumers never see it. */
+    if (n > 0 && strcmp(lines[0], SEED7_POPUP_BEGIN) == 0) {
+        int end = -1;
+        for (int i = 1; i < n; i++) {
+            if (strcmp(lines[i], SEED7_POPUP_END) == 0) { end = i; break; }
+        }
+        if (end > 0) {
+            size_t used = 0;
+            out->popup[0] = '\0';
+            for (int i = 1; i < end; i++) {
+                size_t ll = strlen(lines[i]);
+                if (used + ll + 2 >= sizeof(out->popup)) break;
+                if (used > 0) out->popup[used++] = '\n';
+                memcpy(out->popup + used, lines[i], ll);
+                used += ll;
+                out->popup[used] = '\0';
+            }
+            int shift = end + 1;
+            int dst = 0;
+            for (int i = shift; i < n; i++) lines[dst++] = lines[i];
+            n = dst;
+        }
+    }
 
     out->lines = lines;
     out->line_count = n;

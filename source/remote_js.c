@@ -3,12 +3,12 @@
  * Faithful port of civ-payload-sender (source/payload.c, source/net.c and the
  * send/recv loop in source/main.c) into the Seed7 UI.
  *
- * The only adaptation is the container: a `.Seed7` "JS Payload" file carries the
- * EXACT CIVPAY1 `.payload` bytes as base64 inside a ---PAYLOAD--- block, so
+ * The only adaptation is the container: a `.Seed7` "CIV 7 Payload" file carries
+ * the EXACT CIVPAY1 `.payload` bytes as base64 inside a ---PAYLOAD--- block, so
  * tools/mkseed7.py can wrap a real `.payload` and the app decodes it back to the
  * original bytes before running the CIVPAY1 parser:
  *
- *     <Title> - JS Payload - desc:"..."
+ *     <Title> - CIV 7 Payload - desc:"..."
  *     ---BEGIN---
  *     ---PAYLOAD---
  *     <base64 of the whole .payload file>
@@ -1155,7 +1155,7 @@ static bool seed7_is_js_fast(const char *path) {
         char *s = q, *en = sep ? sep : e;
         while (s < en && (*s == ' ' || *s == '\t')) s++;
         while (en > s && (en[-1] == ' ' || en[-1] == '\t')) en--;
-        if ((size_t)(en - s) == 10 && strncasecmp(s, "JS Payload", 10) == 0) return true;
+        if ((size_t)(en - s) == 13 && strncasecmp(s, "CIV 7 Payload", 13) == 0) return true;
         if (!sep) break;
         q = sep + 3;
     }

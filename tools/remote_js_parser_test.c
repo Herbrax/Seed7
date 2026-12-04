@@ -1,4 +1,4 @@
-/* Host-side regression test: decode a JS Payload .Seed7's ---PAYLOAD--- block,
+/* Host-side regression test: decode a CIV 7 Payload .Seed7's ---PAYLOAD--- block,
  * run the faithful payload_open_mem()/payload_send_msg() port, and dump the
  * exact bytes each message would send so they can be diffed against the
  * civ-payload-sender reference parser_test.

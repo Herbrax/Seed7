@@ -1,8 +1,17 @@
-# Seed7
+<p align="center"><img src="seed7.jpg" alt="Seed7" width="180"></p>
 
-**A Switch 1 homebrew for sending payloads to a Switch 2 through the Civilization VII and Artemis exploits.**
+<h1 align="center">Seed7</h1>
 
-Seed7 uses a Switch 1 running Atmosphère as the delivery platform for Switch 2 exploits. It drives two separate exploit chains — one through Civilization 7's LDN chat injection (CivSwitch), one through Seedsow Lullaby Demo's Artemis Launcher — both targeting the same goal: KaiHEN running on the Switch 2.
+<p align="center">
+  <a href="https://github.com/Herbrax/seed7/releases"><img src="https://img.shields.io/github/downloads/Herbrax/seed7/total?color=B5661E&label=downloads" alt="Downloads"></a>
+  <a href="https://github.com/Herbrax/seed7/stargazers"><img src="https://img.shields.io/github/stars/Herbrax/seed7?color=B5661E&label=stars" alt="Stars"></a>
+  <a href="https://github.com/Herbrax/seed7/releases/latest"><img src="https://img.shields.io/github/v/release/Herbrax/seed7?color=B5661E&label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Herbrax/seed7?color=B5661E" alt="License"></a>
+</p>
+
+<p align="center"><b>A Switch 1 homebrew for sending payloads to a Switch 2 through the Civilization VII and Artemis exploits.</b></p>
+
+Seed7 uses a Switch 1 running Atmosphère as the delivery platform for Switch 2 exploits. It drives two separate exploit chains — one through **Civilization 7**'s LDN chat injection (**CivSwitch**), one through **Seedsow Lullaby Demo**'s **Artemis Launcher** — both targeting the same goal: **kaiHEN running on the Switch 2.**
 
 > This project stands on the shoulders of a lot of public research. Full credit in [CREDITS.md](CREDITS.md). Unofficial and unaffiliated — see [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -16,14 +25,27 @@ Your Switch 2 is running **Civilization VII** (cartridge, firmware 20.0.0–23.0
 
 That payload bootstraps **Gezine's CivSwitch RemoteJSLoader** inside Civ 7. Once the JS loader is running, Seed7 can send further payloads over Wi-Fi:
 
-- **Persist the RemoteJSLoader** into the save file so it survives a relaunch
-- **Run the FS + kaiHEN chain** — the same ns2jb-based filesystem exploit and kaiHEN launcher used by both routes, delivered here as a JS payload
+- **Persist the RemoteJSLoader** into the save file so it survives a relaunch.
+- **Run the FS + kaiHEN chain** — the same ns2jb-based filesystem exploit and kaiHEN launcher used by both routes, delivered here as a CIV 7 Payload.
 
 ### Seedsow route
 
 Your Switch 2 is running **Seedsow Lullaby Demo** with **alula's Artemis Launcher** already installed in a save slot. Seed7 discovers the launcher over Wi-Fi and pushes Artemis payloads to it:
 
-- **The same FS + kaiHEN chain**, embedded into the Seedsow save file and launched semi-untethered
+- **The same FS + kaiHEN chain**, embedded into the Seedsow save file and launched semi-untethered.
+
+---
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| **Civ 7 – LDN Chat Injection** | Scans for local LDN lobbies and injects the CivSwitch payload into Civ 7 chat. No router needed. |
+| **Civ 7 – Remote JS Loader** | Finds a Switch 2 running the RemoteJSLoader (`:9026`) over Wi-Fi and delivers payloads — persist, kaiHEN chain, etc. |
+| **Seedsow – Artemis Loader** | Pushes Artemis payloads (kaiHEN launcher etc.) to a running Artemis server over Wi-Fi. |
+| **Scripts** | Lists `.Seed7` files from the SD card and sends the selected one over USB HID, the Remote JS Loader, the Artemis Loader, or LDN. |
+| **Live input** | Real-time keyboard and gamepad mirroring over USB. **Carry Joy-Cons** mirrors the Switch 1 controller to the Switch 2. |
+| **Webapp** | Local HTTP server for uploading `.Seed7` files and self-updating the NRO from a browser. |
 
 ---
 
@@ -31,13 +53,14 @@ Your Switch 2 is running **Seedsow Lullaby Demo** with **alula's Artemis Launche
 
 **Switch 1 (sender)**
 - Atmosphère CFW, hbmenu
-- Same Wi-Fi network as the Switch 2 (for Remote JS and Artemis)
+- Same Wi-Fi network as the Switch 2 (for Remote JS Loader and Artemis Loader)
+- **90DNS** set up on the console
 
 **Switch 2 (target) — Civ 7 route**
 - Civilization VII cartridge
 - Firmware 20.0.0–23.0.1
 - LDN lobby open in Civ 7
-- Seed7 on the Switch 1 must run in **applet mode or over Civ 7** for LDN to work
+- Seed7 on the Switch 1 must run in **applet mode** or over Civ 7 for LDN to work
 
 **Switch 2 (target) — Seedsow route**
 - Seedsow Lullaby Demo installed
@@ -54,44 +77,6 @@ Your Switch 2 is running **Seedsow Lullaby Demo** with **alula's Artemis Launche
 
 ---
 
-## Tools
-
-| Tool | What it does |
-|---|---|
-| **Civ 7 – LDN Chat Injection** | Scans for local LDN lobbies and injects the CivSwitch JS payload into Civ 7 chat. No router needed. |
-| **Civ 7 – Remote JS Loader** | Finds a Switch 2 running the RemoteJSLoader (`:9026`) over Wi-Fi and delivers JS payloads — persist, kaiHEN chain, etc. |
-| **Seedsow – Artemis Loader** | Pushes Artemis payloads (kaiHEN launcher etc.) to a running Artemis server over Wi-Fi. |
-| **Scripts** | Lists `.Seed7` files from the SD card and types them over USB HID. |
-| **Live Input** | Real-time keyboard and gamepad mirroring over USB. |
-| **Webapp** | Local HTTP server for uploading `.Seed7` files and self-updating the NRO from a browser. |
-
----
-
-## Typical Civ 7 flow
-
-```
-Switch 2: open Civ 7 → start or join a lobby → open chat
-Switch 1: Seed7 → LDN Chat Injection → scan → join → send loader
-        → Civ 7 chat on Switch 2 now has the RemoteJSLoader running
-Switch 1: Seed7 → Remote JS Loader → scan → connect → send persist payload
-        → RemoteJSLoader is now saved to the Civ 7 save file
-Switch 1: Seed7 → Remote JS Loader → send kaiHEN chain payload
-        → KaiHEN running on Switch 2
-```
-
----
-
-## Typical Seedsow flow
-
-```
-Switch 2: open Seedsow → Artemis Launcher already in a save slot → launch it
-Switch 1: Seed7 → Artemis Loader → scan → connect → send kaiHEN launcher payload
-        → KaiHEN launcher written to the save file
-Switch 2: reboot → load save → KaiHEN launches
-```
-
----
-
 ## The `.Seed7` format
 
 `.Seed7` files are plain-text payload containers. The type tag on the first line tells Seed7 how to deliver them:
@@ -101,10 +86,20 @@ Switch 2: reboot → load save → KaiHEN launches
 | `---TEXT` | Typed over USB HID |
 | `---SCRIPT` | USB HID macro (timed key/pad events) |
 | `---CIV7LDN` | LDN chat injection |
-| `---JS PAYLOAD` | TCP to the RemoteJSLoader (`:9026`) |
+| `---JS PAYLOAD` | TCP to the RemoteJSLoader (`:9026`); shown in the app as **CIV 7 Payload** |
 | `---ARTEMIS PAYLOAD` | HTTP to the Artemis Launcher |
 
-JS Payload files support multi-step sends and inline asset expansion. See [Seed7-FORMAT.md](Seed7-FORMAT.md).
+CIV 7 Payload files support multi-step sends and inline asset expansion. See [Seed7-FORMAT.md](Seed7-FORMAT.md).
+
+---
+
+## Self-update
+
+Point a browser or curl at the Webapp (`http://<switch1-ip>:4267`) and upload a new `seed7.nro`. The app closes; reopen it from hbmenu.
+
+```bash
+curl -X POST http://<switch1-ip>:4267/api/update --data-binary @seed7.nro
+```
 
 ---
 
@@ -118,15 +113,7 @@ make        # → seed7.nro
 make dist   # → dist/switch/ SD-ready layout
 ```
 
----
-
-## Self-update
-
-Point a browser or curl at the Webapp (`http://<switch1-ip>:4267`) and upload a new `seed7.nro`. The app closes; reopen it from hbmenu.
-
-```bash
-curl -X POST http://<switch1-ip>:6969/api/update --data-binary @seed7.nro
-```
+What's new in each version is in [release.md](release.md).
 
 ---
 
@@ -143,3 +130,7 @@ This project is built on top of a lot of public research and tooling. See [CREDI
 **Platform** — switchbrew/devkitPro, GNU libmicrohttpd, Dear ImGui, RecurCiv
 
 Built by [Herbrax (Simo Hakim)](https://github.com/Herbrax).
+
+---
+
+<p align="center"><sub><i>Unofficial and unaffiliated — not endorsed by Nintendo, 2K / Take-Two / Firaxis, Aniplex or iMel. Trademarks belong to their owners. See <a href="DISCLAIMER.md">DISCLAIMER.md</a> and <a href="LICENSES.md">LICENSES.md</a>.</i></sub></p>

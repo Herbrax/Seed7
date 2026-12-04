@@ -6,6 +6,9 @@
 #define SEED7_MAX_BYTES (4u * 1024u * 1024u)
 #define SEED7_SEPARATOR "---BEGIN---"
 #define SEED7_END_MARKER "---END---"
+#define SEED7_POPUP_BEGIN "---POPUP"
+#define SEED7_POPUP_END "---ENDPOPUP"
+#define SEED7_POPUP_MAX 1024
 
 /* A file declares one or two of these in its header line. The tokens written
  * in the file are "Text", "Civ7LDN" and "Script" (see seed7.c). */
@@ -28,6 +31,7 @@ typedef struct {
     char desc[256];
     char filename[128];
     char error[192];
+    char popup[SEED7_POPUP_MAX]; /* optional ---POPUP body; shown as a launch confirm */
 } Seed7Payload;
 
 /* Convenience predicates over the type bitmask. */

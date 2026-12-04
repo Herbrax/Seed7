@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""payload2seed7.py - convert a CIVPAY1 .payload container to a JS Payload .Seed7.
+"""payload2seed7.py - convert a CIVPAY1 .payload container to a CIV 7 Payload .Seed7.
 
 Thin wrapper around mkseed7.py's --from-payload. See mkseed7.py for the full
 pack/inspect/convert tool.

@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = [
     ("seed7_preload_remote_js", "CIV7-RemoteJSLoader.Seed7"),
     ("seed7_preload_reach_chat", "CIV7-Reach-Chat-Input.Seed7"),
-    ("seed7_preload_seedsow_artemis", "Seedsow-KaiHEN-Artemis.Seed7"),
+    ("seed7_preload_seedsow_artemis", "Seedsow-KaiHEN-Artemis-20261128.Seed7"),
     ("seed7_preload_doc_remotejs", "CIV7-RemoteJs-tutorial.md"),
     ("seed7_preload_doc_artemis", "Seedsow-Artemis-Tutorial.md"),
     ("seed7_preload_doc_90dns", "90dns-tutorial.md"),
