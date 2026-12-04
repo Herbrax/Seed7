@@ -17,7 +17,8 @@ Seed7 uses a Switch 1 running Atmosphère as the delivery platform for Switch 2 
 
 
 
-https://github.com/user-attachments/assets/08d69396-266b-4413-a64f-e6459ebc0bf7
+
+https://github.com/user-attachments/assets/9f7c7fd9-d343-4de7-93eb-8bcd5d8e3fbc
 
 
 
