@@ -1082,8 +1082,8 @@ void draw_top(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     const char *chip_txt; ImU32 dot;
     if (g_tab == TAB_LDN) {
         bool ldn_blocked = ldn_over_foreign_title();
-        chip_txt = (!ldn_blocked && wifi) ? "LDN ready" : "LDN unavailable";
-        dot = (!ldn_blocked && wifi) ? draw::OK : draw::ERR;
+        chip_txt = !ldn_blocked ? "LDN ready" : "LDN unavailable";
+        dot = !ldn_blocked ? draw::OK : draw::ERR;
     } else if (g_tab == TAB_CONNECT || g_tab == TAB_JS || g_tab == TAB_ARTEMIS_LOADER) {
         chip_txt = wifi ? "Wi-Fi connected" : "Wi-Fi off";
         dot = wifi ? draw::OK : draw::ERR;

@@ -1033,7 +1033,7 @@ cleanup:;
     char ip[64];
     local_ip(ip, sizeof(ip));
     app_set_ip(ip);
-    if (!stop_requested && !httpd_running()) httpd_start(settings_load_port());
+    if (!stop_requested && strcmp(ip, "unknown") != 0 && !httpd_running()) httpd_start(settings_load_port());
     free(a);
     return NULL;
 }
@@ -1065,11 +1065,7 @@ static void *status_thread(void *arg) {
 Result ldn_route_init(void) {
     char net_ip[64];
     local_ip(net_ip, sizeof(net_ip));
-    if (strcmp(net_ip, "unknown") == 0) {
-        logf_("LDN: no network IP; skipping ldnInitialize");
-        set_status("LDN: connect same Wi-Fi/LAN as Switch 2, then relaunch");
-        return MAKERESULT(Module_Libnx, LibnxError_NotInitialized);
-    }
+    logf_("LDN: local network IP=%s (not required for LDN)", net_ip);
     // Applet type is logged for diagnosis only. LDN does NOT require
     // application mode -- civswitch-ldn-nx runs it fine from the album
     // (applet mode), which also avoids the hold-R-over-Civ7 nacp dance. Do
@@ -1247,7 +1243,7 @@ static void ldn_teardown(void) {
     char ip[64];
     local_ip(ip, sizeof(ip));
     app_set_ip(ip);
-    if (!httpd_running()) httpd_start(settings_load_port());
+    if (strcmp(ip, "unknown") != 0 && !httpd_running()) httpd_start(settings_load_port());
     set_status("LDN: stopped; Wi-Fi reconnecting");
 }
 
