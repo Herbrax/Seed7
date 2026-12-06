@@ -11,6 +11,7 @@
 #include "httpd.h"
 #include "ldn_route.h"
 #include "live.h"
+#include "local_ap.h"
 #include "remote_js.h"
 #include "preload.h"
 #include "record.h"
@@ -125,6 +126,7 @@ int main(int argc, char **argv) {
 #ifndef SEED7_NO_LDN
     ldn_route_shutdown();
 #endif
+    local_ap_stop();
 #ifndef SEED7_NO_FTP
     temp_ftp_stop();
 #endif

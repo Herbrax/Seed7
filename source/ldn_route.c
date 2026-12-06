@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.h"
+#include "local_ap.h"
 #include "seed7.h"
 #include "httpd.h"
 #include "settings.h"
@@ -772,6 +773,7 @@ static bool refuse_while_stopping(void) {
 int ldn_route_scan(void) {
     if (refuse_while_stopping()) return 0;
     if (g_active || g_scanning) return g_net_count;
+    local_ap_stop();
     httpd_stop();
     if (!g_ldn_inited) {
         Result irc = ldn_route_init();
@@ -799,6 +801,7 @@ void ldn_route_scan_async(void) {
     if (g_active || g_scanning) return;
     g_join_failed = false;
     g_join_error[0] = '\0';
+    local_ap_stop();
     httpd_stop();
     if (!g_ldn_inited) {
         Result irc = ldn_route_init();
