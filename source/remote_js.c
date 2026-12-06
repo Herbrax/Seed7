@@ -43,6 +43,7 @@
 #include <switch.h>
 
 #include "app.h"
+#include "local_ap.h"
 #include "seed7.h"
 
 #ifndef PATH_MAX
@@ -805,6 +806,7 @@ static void *send_worker(void *argp) {
 /* ------------------------------------------------------------------------- */
 
 static bool scan_local_ip_mask(u32 *ip, u32 *mask) {
+    if (local_ap_ip_mask(ip, mask)) return true;
     u32 gw = 0, d1 = 0, d2 = 0;
     if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(ip, mask, &gw, &d1, &d2)) && *ip && *mask)
         return true;
@@ -843,7 +845,24 @@ static void *scan_worker(void *argp) {
     if (cnt > 1024) { mh = 0xFFFFFF00u; cnt = 256; }
     u32 net = lh & mh;
     u32 cand[1024]; unsigned n = 0;
-    for (u32 off = 1; off < cnt - 1; off++) { u32 c = net + off; if (c != lh) cand[n++] = htonl(c); }
+    if (local_ap_active()) {
+        int cc = local_ap_client_count();
+        for (int ci = 0; ci < cc && n < 1024; ci++) {
+            struct in_addr ca;
+            const char *cip = local_ap_client_ip_at(ci);
+            if (cip && cip[0] && inet_pton(AF_INET, cip, &ca) == 1 && ca.s_addr != ip)
+                cand[n++] = ca.s_addr;
+        }
+    }
+    unsigned priority_n = n;
+    for (u32 off = 1; off < cnt - 1 && n < 1024; off++) {
+        u32 c = net + off;
+        if (c == lh) continue;
+        u32 cn = htonl(c);
+        bool dup = false;
+        for (unsigned k = 0; k < priority_n; k++) { if (cand[k] == cn) { dup = true; break; } }
+        if (!dup) cand[n++] = cn;
+    }
 
     pthread_mutex_lock(&g_lock);
     g_loader_count = 0;
