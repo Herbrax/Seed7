@@ -2356,10 +2356,12 @@ void draw_ldn(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
             char l1[64];
             snprintf(l1, sizeof(l1), "%d of %d lines sent", ldn_route_chat_sent(), ldn_route_chat_total());
             draw::text(rx + 28 + 100, oy + 54, 24, draw::MUTED, l1);
-            const char *b1 = "The Switch 2 now runs the RemoteJS loader on port 9026.";
-            const char *b2 = "Send save files and other scripts from the JS tab over Wi-Fi.";
-            draw::text(rx + 28, oy + 120, 24, draw::MUTED, b1);
-            draw::text(rx + 28, oy + 154, 24, draw::MUTED, b2);
+            const char *b1 = "The Switch 2 now runs the Remote JS Loader";
+            const char *b2 = "and is waiting for network. Set up the Local AP";
+            const char *b3 = "and connect to its Wi-Fi with the next tool.";
+            draw::text(rx + 28, oy + 116, 24, draw::MUTED, b1);
+            draw::text(rx + 28, oy + 150, 24, draw::MUTED, b2);
+            draw::text(rx + 28, oy + 184, 24, draw::MUTED, b3);
 
             float aw = rw - 56, ax = rx + 28, bh = 104, g = 14;
             float aby = py0 + ph - 28 - bh - g - 84;
@@ -2491,9 +2493,9 @@ void draw_ldn(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     } else {
         // empty / first-run how-to (matches the 4 top stepper pills)
         static const char *const steps[4][2] = {
-            {"1  Find lobby", "Open Civ 7 > Multiplayer > Local Wireless > Create Game, then press A"},
-            {"2  Join", "Pick your Switch 2's lobby from the list and press A to join it"},
-            {"3  Inject loader", "Select CIV7-RemoteJSLoader.Seed7 and press A to inject into chat"},
+            {"1  Create the lobby (with the Switch 2)", "Open Civ 7 -> Multiplayer -> Wireless -> Create Game -> Host Lobby"},
+            {"2  Join the lobby (with the Switch 1)", "Press A to scan, then pick your Switch 2's lobby and press A to join"},
+            {"3  Inject loader (with the Switch 1)", "Select CIV7-RemoteJSLoader.Seed7 and press A to inject into chat"},
             {"4  Done", "Press A to continue to RemoteJSLoader (Wi-Fi resumes automatically)"},
         };
         howto(lx + 40, py0 + 50, lw - 80, "Find a Civ 7 lobby",
@@ -2873,14 +2875,27 @@ void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
                                         : "Once Switch 2 connects and Civ 7 is open, Seed7 will advance automatically.",
                         pw, true);
     } else {
-        static const char *const steps[4][2] = {
-            {"1  Find console", "Press A to start Local AP (or Y to scan Wi-Fi), then connect Switch 2"},
-            {"2  Pick payload", "Seed7 advances automatically once Switch 2 answers on port 9026"},
-            {"3  Send", "Choose a Civ 7 payload on your SD card and press A to send it"},
-            {"4  Done", "Watch Civilization VII on Switch 2 for the payload to finish"},
+        float hx = lx + 40, hy = py0 + 50, hw = lw - 80;
+        draw::text_clip(hx, hy, 44, draw::TEXT, "Find the console", hw, true);
+        draw::text_clip(hx, hy + 56, 29, draw::MUTED,
+                        "Prerequisite: inject RemoteJSLoader via LDN and keep Civ 7 open.", hw);
+        float ry = hy + 124;
+        draw::text_clip(hx, ry, 30, draw::TEXT, "1  Find Console", hw, true);
+        draw::text_clip(hx + 40, ry + 38, 25, draw::MUTED,
+                        "Press A to start the Local AP then connect the Switch 2.", hw - 40);
+        draw::text_clip(hx + 40, ry + 70, 25, draw::MUTED,
+                        "Seed7 advances automatically once the Switch 2 answers on port 9026.", hw - 40);
+        ry += 118;
+        static const char *const rest[3][2] = {
+            {"2  Pick Payload", "Choose a Civ 7 Payload on your SD-Card and press A to send it."},
+            {"3  Sending the Payload", "Watch both Consoles for the Payload to finish."},
+            {"4  Done", "Check that everything went well."},
         };
-        howto(lx + 40, py0 + 50, lw - 80, "Find the console",
-              "Prerequisite: inject RemoteJSLoader via LDN and keep Civ 7 open.", steps, 4);
+        for (int i = 0; i < 3; i++) {
+            draw::text_clip(hx, ry, 30, draw::TEXT, rest[i][0], hw, true);
+            draw::text_clip(hx + 40, ry + 38, 25, draw::MUTED, rest[i][1], hw - 40);
+            ry += 86;
+        }
     }
 
     // ---- right: detail for the focused loader, or what to do next ----
@@ -2929,7 +2944,7 @@ void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
             else snprintf(cbuf, sizeof(cbuf), "%d (%s, ...)", cc, local_ap_client_ip_at(0));
             kv_row(ax, py0 + 74, aw, "Clients", cbuf, cc > 0 ? draw::OK : draw::MUTED);
             char chk[96];
-            snprintf(chk, sizeof(chk), "HTTP %u | DNS %u | blk %u",
+            snprintf(chk, sizeof(chk), "HTTP %u | DNS %u | Blocks %u",
                      (unsigned)local_ap_http_hits(), (unsigned)local_ap_dns_allowed(),
                      (unsigned)local_ap_dns_blocked());
             kv_row(ax, py0 + 136, aw, "Switch 2 Checks", chk,

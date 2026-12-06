@@ -1,4 +1,5 @@
 #include "local_ap.h"
+#include "debuglog.h"
 
 #include <switch.h>
 
@@ -24,7 +25,7 @@
 #include "settings.h"
 #include "switch_init.h"
 
-#define AP_SSID_PREFIX  "Seed7-AP"
+#define AP_SSID_PREFIX  "Seed7"
 #define AP_PASSPHRASE   "seed7pass"
 #define AP_DNS_PORT     53
 #define AP_HTTP_PORT    80
@@ -79,14 +80,12 @@ static uint64_t now_ms(void) {
 }
 
 static void ap_log(const char *fmt, ...) {
-    FILE *f = fopen("sdmc:/switch/Seed7/local_ap.log", "a");
-    if (!f) return;
+    char buf[256];
     va_list ap;
     va_start(ap, fmt);
-    vfprintf(f, fmt, ap);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    fputc('\n', f);
-    fclose(f);
+    dbg_log_run("AP: %s", buf);
 }
 
 static void set_status(const char *fmt, ...) {
