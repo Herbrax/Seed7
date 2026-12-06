@@ -22,6 +22,7 @@ extern "C" {
 #include "httpd.h"
 #include "ldn_route.h"
 #include "library.h"
+#include "local_ap.h"
 #include "remote_js.h"
 #include "live.h"
 #include "record.h"
@@ -163,6 +164,15 @@ void frame(float x, float y, float w, float h, ImU32 col, float rounding = 0, fl
     dl()->AddRect(ImVec2(x, y), ImVec2(x + w, y + h), col, rounding, ImDrawFlags_None, thick);
 }
 
+void checkmark(float cx, float cy, float sz, ImU32 col, float thick = 3.0f) {
+    ImDrawList *d = dl();
+    ImVec2 p0(cx - sz * 0.36f, cy + sz * 0.04f);
+    ImVec2 p1(cx - sz * 0.08f, cy + sz * 0.32f);
+    ImVec2 p2(cx + sz * 0.38f, cy - sz * 0.28f);
+    d->AddLine(p0, p1, col, thick);
+    d->AddLine(p1, p2, col, thick);
+}
+
 float button(float x, float y, float s, Action a) {
     ImDrawList *d = dl();
     const float r = s / 2;
@@ -186,13 +196,12 @@ float button(float x, float y, float s, Action a) {
         }
         case ACT_OPTIONS:
         case ACT_TOUCHPAD: {
-            const float bar = s * 0.17f, arm = s * 0.27f;
-            const ImU32 face = IM_COL32(206, 216, 232, 255), ink = IM_COL32(16, 24, 40, 255);
-            d->AddCircleFilled(c, r, face, 32);
-            d->AddRectFilled(ImVec2(c.x - arm, c.y - bar / 2), ImVec2(c.x + arm, c.y + bar / 2), ink,
+            const float bar = s * 0.12f, arm = s * 0.25f;
+            d->AddCircle(c, r - 2.0f, MUTED, 28, 2.0f);
+            d->AddRectFilled(ImVec2(c.x - arm, c.y - bar / 2), ImVec2(c.x + arm, c.y + bar / 2), MUTED,
                              bar * 0.35f);
             if (a == ACT_OPTIONS) {
-                d->AddRectFilled(ImVec2(c.x - bar / 2, c.y - arm), ImVec2(c.x + bar / 2, c.y + arm), ink,
+                d->AddRectFilled(ImVec2(c.x - bar / 2, c.y - arm), ImVec2(c.x + bar / 2, c.y + arm), MUTED,
                                  bar * 0.35f);
             }
             return s;
@@ -204,27 +213,34 @@ float button(float x, float y, float s, Action a) {
         case ACT_DOWN:
         case ACT_LEFT:
         case ACT_RIGHT: {
-            float t = s * 0.28f;
-            ImU32 dim = IM_COL32(60, 74, 104, 255);
-            d->AddRectFilled(ImVec2(c.x - t / 2, y + 2), ImVec2(c.x + t / 2, y + s - 2), dim, 3);
-            d->AddRectFilled(ImVec2(x + 2, c.y - t / 2), ImVec2(x + s - 2, c.y + t / 2), dim, 3);
-            ImU32 on = TEXT;
-            if (a == ACT_UP || a == ACT_DOWN) {
-                d->AddRectFilled(ImVec2(c.x - t / 2, y + 2), ImVec2(c.x + t / 2, y + s - 2), on, 3);
-            } else {
-                d->AddRectFilled(ImVec2(x + 2, c.y - t / 2), ImVec2(x + s - 2, c.y + t / 2), on, 3);
+            // Switch 1 4-button D-pad + Left Thumbstick
+            float off = s * 0.30f, br = s * 0.165f;
+            ImU32 fill = IM_COL32(46, 56, 82, 255), rim = IM_COL32(206, 216, 232, 255);
+            ImVec2 pts[4] = {
+                ImVec2(c.x, c.y - off), ImVec2(c.x, c.y + off),
+                ImVec2(c.x - off, c.y), ImVec2(c.x + off, c.y)
+            };
+            for (int i = 0; i < 4; i++) {
+                d->AddCircleFilled(pts[i], br, fill, 20);
+                d->AddCircle(pts[i], br, rim, 20, 1.8f);
             }
-            return s;
+            float gap = 8.0f;
+            ImVec2 lc(x + s + gap + r, c.y);
+            d->AddCircle(lc, r - 1.5f, MUTED, 28, 1.8f);
+            d->AddCircleFilled(lc, r * 0.72f, fill, 28);
+            d->AddCircle(lc, r * 0.72f, rim, 28, 1.8f);
+            text_centered(lc.x, lc.y, s * 0.38f, TEXT, "L", true);
+            return s * 2.0f + gap;
         }
         default: return 0;
     }
-    float fs = s * 0.52f;
+    float fs = s * 0.48f;
     ImVec2 ts = text_size(fs, label, true);
-    float w = ts.x + s * 0.7f;
-    if (w < s * 0.8f) w = s * 0.8f;
-    d->AddRectFilled(ImVec2(x, y + s * 0.10f), ImVec2(x + w, y + s * 0.90f),
-                     IM_COL32(206, 216, 232, 255), s * 0.32f);
-    text_centered(x + w * 0.5f, y + s * 0.5f, fs, IM_COL32(16, 24, 40, 255), label, true);
+    float w = ts.x + s * 0.60f;
+    if (w < s * 0.92f) w = s * 0.92f;
+    d->AddRect(ImVec2(x, y + s * 0.14f), ImVec2(x + w, y + s * 0.86f),
+               MUTED, s * 0.28f, ImDrawFlags_None, 2.0f);
+    text_centered(x + w * 0.5f, y + s * 0.5f, fs, MUTED, label, true);
     return w;
 }
 
@@ -233,7 +249,7 @@ float hint(float x, float y, Action a, const char *caption) {
     float w = button(x, y, s, a);
     if (w <= 0) return 0;
     text(x + w + 12, y + (s - 30) / 2 - 1, 30, MUTED, caption);
-    return w + 12 + text_size(30, caption).x + 34;
+    return w + 10 + text_size(30, caption).x + 24;
 }
 
 
@@ -384,6 +400,10 @@ Rect g_tab_rects[8];
 static int  g_home_sel = 0;
 static unsigned g_pre_seen = 0;
 static int  g_pre_modal = 0;      /* 1 LDN, 2 JS(net), 3 Seedsow(net) */
+static bool g_js_wifi_banner = false;
+static bool g_js_auto_scan = false;
+static bool g_js_auto_paused = false;
+static uint64_t g_js_auto_next = 0;
 static int  g_pre_guide_doc = -1; /* HELP_DOCS index the popup's "open guide" button jumps to */
 static bool g_usb_modal = false;
 
@@ -447,7 +467,7 @@ int g_js_selected = 0;
 static int g_js_finder_sel = 0;
 static Rect g_js_finder_rects[16];
 static Rect g_js_rescan_rect;    // "Rescan" chip in the finder's list header
-static Rect g_js_act_rects[3];   // the right column's stacked action buttons
+static Rect g_js_act_rects[4];   // the right column's stacked action buttons
 static int g_js_act = 0;         // focused action button
 int g_js_first = 0;
 int g_js_focus = COL_LIST;       // list vs the action column
@@ -1082,8 +1102,11 @@ void draw_top(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     const char *chip_txt; ImU32 dot;
     if (g_tab == TAB_LDN) {
         bool ldn_blocked = ldn_over_foreign_title();
-        chip_txt = (!ldn_blocked && wifi) ? "LDN ready" : "LDN unavailable";
-        dot = (!ldn_blocked && wifi) ? draw::OK : draw::ERR;
+        chip_txt = !ldn_blocked ? "LDN ready" : "Run in applet mode";
+        dot = !ldn_blocked ? draw::OK : draw::ERR;
+    } else if (g_tab == TAB_JS && (local_ap_active() || local_ap_starting())) {
+        chip_txt = local_ap_active() ? "Local AP active" : "Starting AP";
+        dot = local_ap_active() ? draw::OK : draw::ACCENT2;
     } else if (g_tab == TAB_CONNECT || g_tab == TAB_JS || g_tab == TAB_ARTEMIS_LOADER) {
         chip_txt = wifi ? "Wi-Fi connected" : "Wi-Fi off";
         dot = wifi ? draw::OK : draw::ERR;
@@ -1117,31 +1140,66 @@ void draw_bottom(const Hint *hints, int n) {
         if (!hints[i].text || !hints[i].text[0]) continue;
         list[m++] = hints[i];
     }
+    bool has_b = false;
+    for (int i = 0; i < m; i++) if (list[i].a == ACT_CIRCLE) has_b = true;
     bool allow_b = g_tab != TAB_HOME && g_pre_modal == 0 && !g_usb_modal && g_overlay == OV_NONE && g_launch_popup_pending == PL_NONE;
     if (g_tab == TAB_LDN && g_ldn_modal != LM_NONE) allow_b = false;
-    if (allow_b && m < 8) list[m++] = Hint{ACT_CIRCLE, "Return to Menu"};
+    if (allow_b && !has_b && m < 8) list[m++] = Hint{ACT_CIRCLE, "Return to Menu"};
     for (int i = 0; i < m; i++) x += draw::hint(x, y, list[i].a, list[i].text);
-    // L/R jump between tools. Shown with the real shoulder glyphs so the
-    // footer only ever promises navigation that actually works.
-    if (allow_b) {
-        x += 18;
-        x += draw::button(x, y, 40, ACT_L1) + 4;
-        x += draw::button(x, y, 40, ACT_R1) + 10;
-        draw::text(x, y + (40 - 30) / 2 - 1, 30, draw::MUTED, "Switch tool");
+    float ty = H - BOTTOM + (BOTTOM - 30) / 2 - 1;
+    float cy = H - BOTTOM + BOTTOM * 0.5f - 1;
+    bool is_tool = (g_tab == TAB_LDN || g_tab == TAB_JS || g_tab == TAB_ARTEMIS_LOADER);
+    // < [L] Switch tool [R] > across the 3 main tools.
+    if (allow_b && is_tool) {
+        x += 8;
+        draw::dl()->AddLine(ImVec2(x + 6, cy - 6), ImVec2(x, cy), draw::MUTED, 2.0f);
+        draw::dl()->AddLine(ImVec2(x, cy), ImVec2(x + 6, cy + 6), draw::MUTED, 2.0f);
+        x += 12;
+        x += draw::button(x, y + 2, 40, ACT_L1) + 8;
+        const char *st = "Switch tool";
+        draw::text(x, ty, 30, draw::MUTED, st);
+        x += draw::text_size(30, st).x + 8;
+        x += draw::button(x, y + 2, 40, ACT_R1) + 6;
+        draw::dl()->AddLine(ImVec2(x, cy - 6), ImVec2(x + 6, cy), draw::MUTED, 2.0f);
+        draw::dl()->AddLine(ImVec2(x + 6, cy), ImVec2(x, cy + 6), draw::MUTED, 2.0f);
     }
-    const char *exit_txt = "Hold + to exit";
-    float ew = draw::text_size(30, exit_txt).x;
-    float ex = W - MARGIN - ew;
-    draw::text(ex, H - BOTTOM + (BOTTOM - 30) / 2 - 1, 30, draw::MUTED, exit_txt);
-    // "- Menu" chip to the left of the exit text, so the Minus menu is findable.
-    const char *mlbl = "Menu";
+    float ir = 15.0f;
+    auto draw_sym = [&](float cx, bool plus) {
+        draw::dl()->AddCircle(ImVec2(cx, cy), ir, draw::MUTED, 24, 2.0f);
+        draw::dl()->AddRectFilled(ImVec2(cx - 7, cy - 1.8f), ImVec2(cx + 7, cy + 1.8f), draw::MUTED, 1.5f);
+        if (plus)
+            draw::dl()->AddRectFilled(ImVec2(cx - 1.8f, cy - 7), ImVec2(cx + 1.8f, cy + 7), draw::MUTED, 1.5f);
+    };
+    float rx_end = W - MARGIN;
+    if (g_tab == TAB_HOME) {
+        const char *t2 = "to exit";
+        const char *t1 = "Hold";
+        float w2 = draw::text_size(30, t2).x, w1 = draw::text_size(30, t1).x;
+        rx_end -= w2;
+        draw::text(rx_end, ty, 30, draw::MUTED, t2);
+        rx_end -= (8 + ir * 2);
+        draw_sym(rx_end + ir, true);
+        rx_end -= (8 + w1);
+        draw::text(rx_end, ty, 30, draw::MUTED, t1);
+    } else {
+        const char *t2 = "exit";
+        const char *t1 = "Menu  /  Hold";
+        float w2 = draw::text_size(30, t2).x, w1 = draw::text_size(30, t1).x;
+        rx_end -= w2;
+        draw::text(rx_end, ty, 30, draw::MUTED, t2);
+        rx_end -= (8 + ir * 2);
+        draw_sym(rx_end + ir, true);
+        rx_end -= (8 + w1);
+        draw::text(rx_end, ty, 30, draw::MUTED, t1);
+        rx_end -= (8 + ir * 2);
+        draw_sym(rx_end + ir, true);
+    }
+    const char *mlbl = "Settings";
     float mlw = draw::text_size(30, mlbl).x;
-    float menux = ex - 44 - mlw;
-    draw::text(menux, y + (40 - 30) / 2 - 1, 30, draw::MUTED, mlbl);
-    float pillw = 42, pillx = menux - 12 - pillw;
-    draw::rect(pillx, y, pillw, 40, IM_COL32(206, 216, 232, 255), 13);
-    ImVec2 ms = draw::text_size(30, "-", true);
-    draw::dl()->AddText(platform::font_bold, 30, ImVec2(pillx + (pillw - ms.x) / 2, y + (40 - ms.y) / 2 - 2), IM_COL32(16, 24, 40, 255), "-");
+    rx_end -= (28 + mlw);
+    draw::text(rx_end, ty, 30, draw::MUTED, mlbl);
+    rx_end -= (8 + ir * 2);
+    draw_sym(rx_end + ir, false);
 }
 
 void draw_toast() {
@@ -1904,19 +1962,17 @@ float stepper_n(float x, float y, float w, int n, const char *const *labels,
         ImU32 bg = cur_s ? SEL2 : draw::PANEL;
         draw::rect(bx, y, aw, h, bg, 14);
         draw::frame(bx, y, aw, h, fr, 14, cur_s ? 2.0f : 1.3f);
-        // number / check badge
+        // number badge (completed pills keep their step number in green)
         float bd = 36, bdx = bx + 22, bdy = y + (h - bd) / 2;
+        char ns[2] = {(char)('0' + num), 0};
         if (done) {
             draw::dl()->AddCircleFilled(ImVec2(bdx + bd / 2, bdy + bd / 2), bd / 2, draw::OK, 20);
-            ImVec2 ck = draw::text_size(22, "\xE2\x9C\x93", true);
-            draw::text(bdx + (bd - ck.x) / 2, bdy + (bd - ck.y) / 2, 22, draw::BG, "\xE2\x9C\x93", true);
+            draw::text_centered(bdx + bd / 2, bdy + bd / 2, 20, draw::BG, ns, true);
         } else {
             ImU32 c = cur_s ? draw::ACCENT : draw::MUTED;
             if (cur_s) draw::dl()->AddCircleFilled(ImVec2(bdx + bd / 2, bdy + bd / 2), bd / 2, draw::ACCENT, 20);
             else draw::dl()->AddCircle(ImVec2(bdx + bd / 2, bdy + bd / 2), bd / 2, c, 20, 2.0f);
-            char ns[2] = {(char)('0' + num), 0};
-            ImVec2 nt = draw::text_size(20, ns, true);
-            draw::text(bdx + (bd - nt.x) / 2, bdy + (bd - nt.y) / 2, 20, cur_s ? draw::WHITE : c, ns, true);
+            draw::text_centered(bdx + bd / 2, bdy + bd / 2, 20, cur_s ? draw::WHITE : c, ns, true);
         }
         ImU32 tc = cur_s ? draw::TEXT : done ? draw::OK : draw::MUTED;
         float tlx = bdx + bd + 14, subw = 0;
@@ -1965,8 +2021,7 @@ void check(float x, float y, float w, int state, const char *label, const char *
     float c = 44, cy = y + (48 - c) / 2;
     if (state == 2) {
         draw::dl()->AddCircleFilled(ImVec2(x + c / 2, cy + c / 2), c / 2, draw::OK, 20);
-        ImVec2 ck = draw::text_size(24, "\xE2\x9C\x93", true);
-        draw::text(x + (c - ck.x) / 2, cy + (c - ck.y) / 2, 24, draw::BG, "\xE2\x9C\x93", true);
+        draw::checkmark(x + c / 2, cy + c / 2, c * 0.60f, draw::BG, 3.2f);
     } else if (state == 1) {
         draw::dl()->AddCircle(ImVec2(x + c / 2, cy + c / 2), c / 2, draw::ACCENT, 20, 3.0f);
         draw::spinner(x + c / 2, cy + c / 2, c / 2 - 3, draw::ACCENT);
@@ -2039,8 +2094,7 @@ void howto(float x, float y, float w, const char *title, const char *lead,
 float done_block(float x, float y, float w, const char *title, const char *line,
                  const char *b1, const char *b2) {
     draw::dl()->AddCircleFilled(ImVec2(x + 42, y + 42), 42, IM_COL32(60, 207, 145, 40), 24);
-    ImVec2 ck = draw::text_size(44, "\xE2\x9C\x93", true);
-    draw::text(x + 42 - ck.x / 2, y + 42 - ck.y / 2, 44, draw::OK, "\xE2\x9C\x93", true);
+    draw::checkmark(x + 42, y + 42, 44.0f, draw::OK, 4.5f);
     draw::text_clip(x + 100, y + 8, 36, draw::OK, title, w - 100, true);
     if (line && line[0]) draw::text_clip(x + 100, y + 54, 24, draw::MUTED, line, w - 100);
     float cy = y + 124;
@@ -2210,7 +2264,9 @@ void draw_ldn(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     int ncount = ldn_route_scan_count();
 
     int step = 1;
-    if (loader_sent) step = 4; else if (joined) step = 3; else if (connected) step = 2;
+    if (loader_sent) step = 4;
+    else if (joined) step = 3;
+    else if (connected || (!scanning && ncount > 0)) step = 2;
 
     char sub2[32] = {0}, sub3[32] = {0};
     if (scanning) {}
@@ -2295,16 +2351,17 @@ void draw_ldn(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
             draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "DONE", true);
             float oy = py0 + 70;
             draw::dl()->AddCircleFilled(ImVec2(rx + 28 + 42, oy + 42), 42, IM_COL32(60, 207, 145, 40), 24);
-            ImVec2 ck = draw::text_size(44, "\xE2\x9C\x93", true);
-            draw::text(rx + 28 + 42 - ck.x / 2, oy + 42 - ck.y / 2, 44, draw::OK, "\xE2\x9C\x93", true);
+            draw::checkmark(rx + 28 + 42, oy + 42, 44.0f, draw::OK, 4.5f);
             draw::text(rx + 28 + 100, oy + 8, 36, draw::OK, "Loader injected", true);
             char l1[64];
             snprintf(l1, sizeof(l1), "%d of %d lines sent", ldn_route_chat_sent(), ldn_route_chat_total());
             draw::text(rx + 28 + 100, oy + 54, 24, draw::MUTED, l1);
-            const char *b1 = "The Switch 2 now runs the RemoteJS loader on port 9026.";
-            const char *b2 = "Send save files and other scripts from the JS tab over Wi-Fi.";
-            draw::text(rx + 28, oy + 120, 24, draw::MUTED, b1);
-            draw::text(rx + 28, oy + 154, 24, draw::MUTED, b2);
+            const char *b1 = "The Switch 2 now runs the Remote JS Loader";
+            const char *b2 = "and is waiting for network. Set up the Local AP";
+            const char *b3 = "and connect to its Wi-Fi with the next tool.";
+            draw::text(rx + 28, oy + 116, 24, draw::MUTED, b1);
+            draw::text(rx + 28, oy + 150, 24, draw::MUTED, b2);
+            draw::text(rx + 28, oy + 184, 24, draw::MUTED, b3);
 
             float aw = rw - 56, ax = rx + 28, bh = 104, g = 14;
             float aby = py0 + ph - 28 - bh - g - 84;
@@ -2382,6 +2439,19 @@ void draw_ldn(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
             Hint hints[] = {{ACT_CIRCLE, "Stop"}};
             draw_bottom(hints, 1);
         }
+        if (g_ldn_modal == LM_LEAVE) {
+            scrim();
+            float cw = 800, ch = 420, cx = (W - cw) / 2, cy = (H - ch) / 2;
+            draw::panel(cx, cy, cw, ch);
+            draw::text(cx + 48, cy + 48, 44, draw::TEXT, "Leave this lobby?", true);
+            draw::text(cx + 48, cy + 120, 26, draw::MUTED, "You'll disconnect from the Civ 7 lobby.");
+            draw::text(cx + 48, cy + 156, 26, draw::MUTED, "Wi-Fi turns back on when switching tools.");
+            float bw = (cw - 96 - 18) / 2, bh = 86, by = cy + ch - 44 - bh;
+            g_ldn_modal_rects[0] = action(cx + 48, by, bw, bh, ACT_CIRCLE, "Stay", nullptr, false, g_ldn_modal_sel == 0, false, false);
+            g_ldn_modal_rects[1] = action(cx + 48 + bw + 18, by, bw, bh, ACT_CROSS, "Leave", nullptr, true, g_ldn_modal_sel == 1, true, false);
+            Hint hints[] = {{ACT_CIRCLE, "Stay"}, {ACT_CROSS, "Leave"}};
+            draw_bottom(hints, 2);
+        }
         return;
     }
 
@@ -2421,20 +2491,15 @@ void draw_ldn(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
         draw::text(lx + 28, py0 + ph - 40, 23, draw::MUTED,
                    "Full lobbies can't be joined. Press A on a lobby to join it.");
     } else {
-        // empty / first-run how-to
-        float x = lx + 40, y = py0 + 50;
-        draw::text(x, y, 44, draw::TEXT, "Find a Civ 7 lobby", true);
-        draw::text(x, y + 56, 27, draw::MUTED, "Host a local wireless game on the Switch 2, then scan from here.");
-        const char *steps[3][2] = {
-            {"1  Start Civilization VII on the Switch 2", "Keep both consoles within a few metres"},
-            {"2  Multiplayer > Local wireless > Host game", "Leave the lobby open and waiting for players"},
-            {"3  Press A to scan", "Wi-Fi turns off while this tab is open, and comes back when you leave"},
+        // empty / first-run how-to (matches the 4 top stepper pills)
+        static const char *const steps[4][2] = {
+            {"1  Create the lobby (with the Switch 2)", "Open Civ 7 -> Multiplayer -> Wireless -> Create Game -> Host Lobby"},
+            {"2  Join the lobby (with the Switch 1)", "Press A to scan, then pick your Switch 2's lobby and press A to join"},
+            {"3  Inject loader (with the Switch 1)", "Select CIV7-RemoteJSLoader.Seed7 and press A to inject into chat"},
+            {"4  Done", "Press A to continue to RemoteJSLoader (Wi-Fi resumes automatically)"},
         };
-        for (int i = 0; i < 3; i++) {
-            float ry = y + 130 + i * 92;
-            draw::text(x, ry, 30, draw::TEXT, steps[i][0], true);
-            draw::text(x + 40, ry + 40, 23, draw::MUTED, steps[i][1]);
-        }
+        howto(lx + 40, py0 + 50, lw - 80, "Find a Civ 7 lobby",
+              "Host a local wireless lobby in Civ 7 on Switch 2, then scan here.", steps, 4);
     }
 
     // right: lobby detail (or "Next" when empty)
@@ -2464,7 +2529,7 @@ void draw_ldn(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
                                  full ? "This lobby is full" : "Joins as a player - nothing is sent yet",
                                  true, g_ldn_focus == COL_ACTIONS, false, full);
         g_ldn_act_count = 1;
-        Hint hints[] = {{ACT_UP, "Choose lobby"}, {ACT_CROSS, "Join"}, {ACT_SQUARE, "Rescan"}, {ACT_R1, "Switch tab"}};
+        Hint hints[] = {{ACT_UP, "Choose lobby"}, {ACT_CROSS, "Join"}, {ACT_SQUARE, "Rescan"}, {ACT_CIRCLE, "Back"}};
         draw_bottom(hints, 4);
     } else {
         draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "NEXT", true);
@@ -2627,8 +2692,11 @@ static float draw_wifi_banner(const Seed7AppSnapshot &s) {
     // the moment infrastructure Wi-Fi is back (IP refreshed above) the banner
     // clears, even if the stopper thread is still finishing its httpd restart.
     // ldn_route_stopping() only picks the wording.
+    static bool g_js_wifi_banner_state = false;
+    (void)g_js_wifi_banner_state;
     bool wifi = s.ip[0] && strcmp(s.ip, "unknown") != 0 && strcmp(s.ip, "0.0.0.0") != 0;
-    if (wifi) return 0.0f;
+    if (wifi) { g_js_wifi_banner = false; return 0.0f; }
+    if (g_tab == TAB_JS && (!g_js_wifi_banner || local_ap_active() || local_ap_starting())) return 0.0f;
     bool stopping = ldn_route_stopping();
 
     float x = MARGIN, w = W - 2 * MARGIN, y = CONTENT_Y, h = 60;
@@ -2644,8 +2712,30 @@ static float draw_wifi_banner(const Seed7AppSnapshot &s) {
 
 void set_tab(Tab t);  // fwd: the finder offers a jump to the LDN tab
 
-// Runs finder action `i`. The set depends on whether a scan turned anything
-// up, so the same index means "the primary thing to do here" either way.
+static void js_ask_ip(void) {
+    char buf[64];
+    if (ask_text("Loader IP", "Switch 2 address (port 9026), e.g. 192.168.0.2",
+                 remote_js_loader_ip_str(), buf, sizeof(buf)))
+        remote_js_set_loader_ip(buf);
+}
+
+static void js_toggle_local_ap(void) {
+    if (local_ap_active() || local_ap_starting()) {
+        g_js_auto_scan = false;
+        g_js_auto_paused = false;
+        local_ap_stop();
+        set_toast("Local AP stopped");
+    } else {
+        g_js_wifi_banner = false;
+        g_js_auto_scan = false;
+        g_js_auto_paused = false;
+        g_js_auto_next = 0;
+        local_ap_start();
+        set_toast("Starting Local AP...");
+    }
+}
+
+// Runs finder action `i`.
 static void js_finder_act(int i, int n) {
     if (n > 0) {
         if (i == 0) {
@@ -2654,23 +2744,24 @@ static void js_finder_act(int i, int n) {
             g_js_act = 0;
             set_toast("Using the loader at %s", remote_js_loader_at(g_js_finder_sel));
         } else if (i == 1) {
+            g_js_auto_scan = false;
+            g_js_auto_paused = false;
+            if (!local_ap_active()) g_js_wifi_banner = true;
             remote_js_scan();
         } else {
-            char buf[64];
-            if (ask_text("Loader IP", "Switch 2 address (port 9026), e.g. 192.168.1.50",
-                         remote_js_loader_ip_str(), buf, sizeof(buf)))
-                remote_js_set_loader_ip(buf);
+            js_ask_ip();
         }
         return;
     }
-    if (i == 0) remote_js_scan();
-    else if (i == 1) {
-        char buf[64];
-        if (ask_text("Loader IP", "Switch 2 address (port 9026), e.g. 192.168.1.50",
-                     remote_js_loader_ip_str(), buf, sizeof(buf)))
-            remote_js_set_loader_ip(buf);
+    bool ap_on = local_ap_active() || local_ap_starting();
+    if (ap_on) {
+        if (i == 0) { g_js_auto_scan = false; g_js_auto_paused = false; remote_js_scan(); }
+        else if (i == 1) js_toggle_local_ap();
+        else js_ask_ip();
     } else {
-        set_tab(TAB_LDN);
+        if (i == 0) js_toggle_local_ap();
+        else if (i == 1) { g_js_auto_scan = false; g_js_wifi_banner = true; remote_js_scan(); }
+        else js_ask_ip();
     }
 }
 
@@ -2689,7 +2780,8 @@ void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     if (n <= 0) g_js_focus = COL_ACTIONS;   // no list to move through yet
     if (g_js_finder_sel >= n) g_js_finder_sel = n > 0 ? n - 1 : 0;
     if (g_js_finder_sel < 0) g_js_finder_sel = 0;
-    if (g_js_act > 2) g_js_act = 2;
+    int max_act = 2;
+    if (g_js_act > max_act) g_js_act = max_act;
     if (g_js_act < 0) g_js_act = 0;
 
     static const char *labels[4] = {"Find console", "Pick payload", "Send", "Done"};
@@ -2705,14 +2797,27 @@ void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     float lw = 1120, lx = MARGIN, rx = MARGIN + lw + COL_GAP, rw = W - MARGIN - rx;
 
     for (int i = 0; i < 16; i++) g_js_finder_rects[i] = Rect{};
-    for (int i = 0; i < 3; i++) g_js_act_rects[i] = Rect{};
+    for (int i = 0; i < 4; i++) g_js_act_rects[i] = Rect{};
     g_js_rescan_rect = g_js_scan_rect = g_js_send_rect = Rect{};
+
+    bool ap_on = local_ap_active();
+    bool ap_boot = local_ap_starting();
+    if (!busy) g_js_auto_scan = false;
+    bool ap_ready_client = ap_on && local_ap_client_count() > 0 && (local_ap_http_hits() > 0 || local_ap_dns_allowed() > 0);
+    if (ap_ready_client && n == 0 && !busy && !g_js_auto_paused && ticks_ms() >= g_js_auto_next) {
+        g_js_auto_scan = true;
+        g_js_auto_next = ticks_ms() + 2500;
+        remote_js_scan();
+        busy = true;
+    }
+    bool show_busy = busy && !(g_js_auto_scan && ap_on && n == 0);
 
     // ---- left: what is on the network ----
     draw::panel(lx, py0, lw, ph);
-    draw::text(lx + 28, py0 + 22, 24, draw::MUTED, "REMOTE JS LOADERS ON YOUR WI-FI", true);
+    draw::text(lx + 28, py0 + 22, 24, draw::MUTED,
+               ap_on ? "LOCAL ACCESS POINT (SWITCH 2)" : "REMOTE JS LOADERS ON YOUR WI-FI", true);
     int shown = 0;
-    if (busy) {
+    if (show_busy) {
         draw::spinner(lx + lw - 40, py0 + 36, 13, draw::ACCENT);
         skeleton_rows(lx + 16, py0 + 82, lw - 32, 3);
         const char *l = "Knocking on port 9026 across your subnet...";
@@ -2739,30 +2844,73 @@ void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
         }
         draw::text(lx + 28, py0 + ph - 40, 23, draw::MUTED,
                    "Press A on a console to use it for the rest of this session.");
+    } else if (ap_on || ap_boot) {
+        float px = lx + 40, pw = lw - 80, py = py0 + 54;
+        if (ap_boot) {
+            draw::spinner(px + 22, py + 20, 20, draw::ACCENT2);
+            draw::text(px + 60, py + 2, 36, draw::ACCENT2, "Starting Local AP...", true);
+        } else {
+            draw::text(px, py, 38, draw::OK, "Local AP ready for Switch 2", true);
+        }
+        draw::text_clip(px, py + 46, 23, draw::MUTED,
+                        "Change these settings on Switch 2 in order (Nintendo servers are blocked automatically).", pw);
+        unsigned o1 = 192, o2 = 168, o3 = 0, o4 = 1;
+        if (local_ap_ip_str()[0]) sscanf(local_ap_ip_str(), "%u.%u.%u.%u", &o1, &o2, &o3, &o4);
+        char gw_ip[32], s2_ip[32];
+        snprintf(gw_ip, sizeof(gw_ip), "%03u.%03u.%03u.%03u", o1, o2, o3, o4);
+        snprintf(s2_ip, sizeof(s2_ip), "%03u.%03u.%03u.%03u", o1, o2, o3, (o4 < 254 ? o4 + 1 : 2));
+        float ky = py + 84, step_y = 56;
+        kv_row(px, ky, pw, "SSID", local_ap_ssid(), draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "Enter Password", local_ap_pass(), draw::ACCENT2); ky += step_y;
+        kv_row(px, ky, pw, "IPv4 Address Settings", "Manual", draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "IP Address (IPv4)", s2_ip, draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "Subnet Mask", "255.255.255.000", draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "Gateway (IPv4)", gw_ip, draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "DNS Settings", "Manual", draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "Primary DNS (IPv4)", gw_ip, draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "Secondary DNS (IPv4)", gw_ip, draw::TEXT);
+
+        draw::text_clip(px, py0 + ph - 48, 24, ap_ready_client ? draw::ACCENT : draw::TEXT,
+                        ap_ready_client ? "Switch 2 connected - waiting for Civ 7 RemoteJSLoader on port 9026..."
+                                        : "Once Switch 2 connects and Civ 7 is open, Seed7 will advance automatically.",
+                        pw, true);
     } else {
-        static const char *const steps[4][2] = {
-            {"1  Inject the loader over LDN", "Do that in the Civ 7 - LDN Chat Injection tab first"},
-            {"2  Leave Civilization VII open on the Switch 2", "The loader lives inside the game and listens on port 9026"},
-            {"3  Put both consoles on the same Wi-Fi", "90DNS on the Switch 2 keeps Nintendo's servers blocked"},
-            {"4  Press A to scan", "Or press + to type the Switch 2's address by hand"},
+        float hx = lx + 40, hy = py0 + 50, hw = lw - 80;
+        draw::text_clip(hx, hy, 44, draw::TEXT, "Find the console", hw, true);
+        draw::text_clip(hx, hy + 56, 29, draw::MUTED,
+                        "Prerequisite: inject RemoteJSLoader via LDN and keep Civ 7 open.", hw);
+        float ry = hy + 124;
+        draw::text_clip(hx, ry, 30, draw::TEXT, "1  Find Console", hw, true);
+        draw::text_clip(hx + 40, ry + 38, 25, draw::MUTED,
+                        "Press A to start the Local AP then connect the Switch 2.", hw - 40);
+        draw::text_clip(hx + 40, ry + 70, 25, draw::MUTED,
+                        "Seed7 advances automatically once the Switch 2 answers on port 9026.", hw - 40);
+        ry += 118;
+        static const char *const rest[3][2] = {
+            {"2  Pick Payload", "Choose a Civ 7 Payload on your SD-Card and press A to send it."},
+            {"3  Sending the Payload", "Watch both Consoles for the Payload to finish."},
+            {"4  Done", "Check that everything went well."},
         };
-        howto(lx + 40, py0 + 50, lw - 80, "Find the console",
-              "Seed7 looks for a Switch 2 answering on port 9026.", steps, 4);
+        for (int i = 0; i < 3; i++) {
+            draw::text_clip(hx, ry, 30, draw::TEXT, rest[i][0], hw, true);
+            draw::text_clip(hx + 40, ry + 38, 25, draw::MUTED, rest[i][1], hw - 40);
+            ry += 86;
+        }
     }
 
     // ---- right: detail for the focused loader, or what to do next ----
     draw::panel(rx, py0, rw, ph);
     float ax = rx + 28, aw = rw - 56;
-    float bh1 = 112, bh2 = 76, g = 12;
-    float aby = py0 + ph - 28 - (bh1 + g + bh2 + g + bh2);
-    if (busy) {
+    float bh1 = 102, bh2 = 66, g = 10;
+    float aby = py0 + ph - 24 - (bh1 + 3 * (bh2 + g));
+    if (show_busy) {
         draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "SCANNING", true);
         draw::spinner(rx + 60, py0 + 120, 34, draw::ACCENT);
         draw::text(rx + 120, py0 + 96, 34, draw::TEXT, "Looking for the console", true);
         draw::text_clip(rx + 120, py0 + 140, 24, draw::MUTED, "The screen stays responsive", rw - 150);
         draw::text_clip(ax, py0 + 220, 24, draw::MUTED, remote_js_status(), aw);
-        Hint hints[] = {{ACT_CIRCLE, "Home"}, {ACT_R1, "Switch tab"}};
-        draw_bottom(hints, 2);
+        Hint hints[] = {{ACT_CIRCLE, "Back"}};
+        draw_bottom(hints, 1);
     } else if (n > 0) {
         char cap[32];
         snprintf(cap, sizeof(cap), "CONSOLE %c", (char)('A' + g_js_finder_sel));
@@ -2772,33 +2920,67 @@ void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
         float ky = py0 + 164;
         kv_row(ax, ky, aw, "Address", remote_js_loader_at(g_js_finder_sel), draw::TEXT); ky += 56;
         kv_row(ax, ky, aw, "Port", "9026", draw::TEXT); ky += 56;
-        kv_row(ax, ky, aw, "Transport", "Wi-Fi (TCP)", draw::TEXT);
-        g_js_act_rects[0] = action(ax, aby, aw, bh1, ACT_CROSS, "Use this console",
+        kv_row(ax, ky, aw, "Transport", ap_on ? "Local AP (TCP)" : "Wi-Fi (TCP)", draw::TEXT);
+        float aby3 = py0 + ph - 24 - (bh1 + 2 * (bh2 + g));
+        g_js_act_rects[0] = action(ax, aby3, aw, bh1, ACT_CROSS, "Use this console",
                                    "Payloads go to this address", true,
                                    g_js_focus == COL_ACTIONS && g_js_act == 0, false, false);
-        g_js_act_rects[1] = action(ax, aby + bh1 + g, aw, bh2, ACT_CROSS, "Scan again", nullptr,
+        g_js_act_rects[1] = action(ax, aby3 + bh1 + g, aw, bh2, ACT_SQUARE, "Rescan", nullptr,
                                    false, g_js_focus == COL_ACTIONS && g_js_act == 1, false, false);
-        g_js_act_rects[2] = action(ax, aby + bh1 + g + bh2 + g, aw, bh2, ACT_OPTIONS,
-                                   "Enter an IP by hand", nullptr, false,
+        g_js_act_rects[2] = action(ax, aby3 + bh1 + g + bh2 + g, aw, bh2, ACT_TRIANGLE,
+                                   "Enter IP manually", nullptr, false,
                                    g_js_focus == COL_ACTIONS && g_js_act == 2, false, false);
         Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Use console"},
-                        {ACT_OPTIONS, "Enter IP"}, {ACT_R1, "Switch tab"}};
-        draw_bottom(hints, 4);
+                        {ACT_SQUARE, "Rescan"}, {ACT_TRIANGLE, "Enter IP"}, {ACT_CIRCLE, "Back"}};
+        draw_bottom(hints, 5);
     } else {
-        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "NEXT", true);
-        draw::text(ax, py0 + 70, 28, draw::MUTED, "A scan takes a few seconds and");
-        draw::text(ax, py0 + 108, 28, draw::MUTED, "checks every address on your subnet.");
-        draw::text_clip(ax, py0 + 172, 23, draw::MUTED, remote_js_status(), aw);
-        g_js_act_rects[0] = action(ax, aby, aw, bh1, ACT_CROSS, "Scan Wi-Fi",
-                                   "Looks for port 9026 on your subnet", true,
-                                   g_js_act == 0, false, false);
-        g_js_act_rects[1] = action(ax, aby + bh1 + g, aw, bh2, ACT_OPTIONS,
-                                   "Enter an IP by hand", nullptr, false, g_js_act == 1, false, false);
-        g_js_act_rects[2] = action(ax, aby + bh1 + g + bh2 + g, aw, bh2, ACT_L2,
-                                   "Inject the loader (LDN tab)", nullptr, false, g_js_act == 2, false, false);
-        Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Scan Wi-Fi"},
-                        {ACT_OPTIONS, "Enter IP"}, {ACT_R1, "Switch tab"}};
-        draw_bottom(hints, 4);
+        float aby3 = py0 + ph - 24 - (bh1 + 2 * (bh2 + g));
+        if (ap_on || ap_boot) {
+            draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "CONNECTION STATUS", true);
+            int cc = local_ap_client_count();
+            char cbuf[96];
+            if (cc <= 0) snprintf(cbuf, sizeof(cbuf), "Waiting...");
+            else if (cc == 1) snprintf(cbuf, sizeof(cbuf), "1 (%s)", local_ap_client_ip_at(0));
+            else snprintf(cbuf, sizeof(cbuf), "%d (%s, ...)", cc, local_ap_client_ip_at(0));
+            kv_row(ax, py0 + 74, aw, "Clients", cbuf, cc > 0 ? draw::OK : draw::MUTED);
+            char chk[96];
+            snprintf(chk, sizeof(chk), "HTTP %u | DNS %u | Blocks %u",
+                     (unsigned)local_ap_http_hits(), (unsigned)local_ap_dns_allowed(),
+                     (unsigned)local_ap_dns_blocked());
+            kv_row(ax, py0 + 136, aw, "Switch 2 Checks", chk,
+                   local_ap_http_hits() > 0 ? draw::OK : draw::MUTED);
+            draw::text_clip(ax, py0 + 206, 22, draw::MUTED, local_ap_status(), aw);
+            draw::text_clip(ax, py0 + 242, 22, draw::MUTED, "Auto-detects port 9026 once connected.", aw);
+        } else {
+            draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "NEXT", true);
+            draw::text(ax, py0 + 70, 26, draw::MUTED, "Start Local AP with no router,");
+            draw::text(ax, py0 + 104, 26, draw::MUTED, "or scan your special Wi-Fi.");
+            draw::text_clip(ax, py0 + 160, 22, draw::MUTED,
+                            (strcmp(local_ap_status(), "Off") != 0) ? local_ap_status() : remote_js_status(), aw);
+        }
+        if (ap_on || ap_boot) {
+            g_js_act_rects[0] = action(ax, aby3, aw, bh1, ACT_CROSS,
+                                       "Scan Local AP", "Looks for port 9026 on connected Switch 2", true,
+                                       g_js_act == 0, false, false);
+            g_js_act_rects[1] = action(ax, aby3 + bh1 + g, aw, bh2, ACT_SQUARE,
+                                       "Stop Local AP", nullptr, false, g_js_act == 1, true, false);
+            g_js_act_rects[2] = action(ax, aby3 + bh1 + g + bh2 + g, aw, bh2, ACT_TRIANGLE,
+                                       "Enter IP manually", nullptr, false, g_js_act == 2, false, false);
+            Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Scan AP"},
+                            {ACT_SQUARE, "Stop AP"}, {ACT_TRIANGLE, "Enter IP"}, {ACT_CIRCLE, "Back"}};
+            draw_bottom(hints, 5);
+        } else {
+            g_js_act_rects[0] = action(ax, aby3, aw, bh1, ACT_CROSS,
+                                       "Start Local AP", "Hosts an offline Switch 2 AP from Switch 1", true,
+                                       g_js_act == 0, false, false);
+            g_js_act_rects[1] = action(ax, aby3 + bh1 + g, aw, bh2, ACT_SQUARE,
+                                       "Scan Wi-Fi", nullptr, false, g_js_act == 1, false, false);
+            g_js_act_rects[2] = action(ax, aby3 + bh1 + g + bh2 + g, aw, bh2, ACT_TRIANGLE,
+                                       "Enter IP manually", nullptr, false, g_js_act == 2, false, false);
+            Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Start AP"},
+                            {ACT_SQUARE, "Scan Wi-Fi"}, {ACT_TRIANGLE, "Enter IP"}};
+            draw_bottom(hints, 4);
+        }
     }
 }
 
@@ -2833,8 +3015,13 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
 
     // ---- loader strip: who we are talking to, and how to change it ----
     char head[120];
-    snprintf(head, sizeof(head), rp == RJS_ERROR ? "Lost the loader at %s" : "Loader at %s",
-             remote_js_loader_ip_str());
+    if (local_ap_active()) {
+        snprintf(head, sizeof(head), rp == RJS_ERROR ? "Local AP - Lost loader at %s" : "Local AP (%s) -> Loader at %s",
+                 rp == RJS_ERROR ? remote_js_loader_ip_str() : local_ap_ssid(), remote_js_loader_ip_str());
+    } else {
+        snprintf(head, sizeof(head), rp == RJS_ERROR ? "Lost the loader at %s" : "Loader at %s",
+                 remote_js_loader_ip_str());
+    }
     g_js_scan_rect = conn_strip(sx, py0, sw, 84,
                                 rp == RJS_ERROR ? draw::ERR : draw::OK, busy,
                                 head, remote_js_status(), ACT_SQUARE, "Change loader");
@@ -2888,16 +3075,16 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
         draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "DONE", true);
         char l1[160];
         snprintf(l1, sizeof(l1), "%s", g_js_count > 0 ? g_js_names[g_js_selected] : "payload");
-        done_block(dx, py0 + 70, aw, "Sent to the Switch 2", l1,
-                   "The loader evaluated it on the console.",
-                   "Watch Civilization VII for the result.");
-        draw::text_clip(dx, py0 + 240, 23, draw::MUTED, remote_js_status(), aw);
+        float cy = done_block(dx, py0 + 70, aw, "Sent to the Switch 2", l1,
+                              "The loader evaluated it on the console.",
+                              "Watch Civilization VII for the result.");
+        draw::text_clip(dx, cy + 12, 23, draw::MUTED, remote_js_status(), aw);
         g_js_send_rect = action(dx, aby, aw, bh, ACT_CROSS, "Send it again",
                                 "Runs the same payload once more", true,
                                 g_js_focus == COL_ACTIONS, false, false);
         g_js_act_rects[0] = g_js_send_rect;
         Hint hints[] = {{ACT_UP, "Pick another"}, {ACT_CROSS, "Send again"},
-                        {ACT_SQUARE, "Change loader"}, {ACT_CIRCLE, "Home"}};
+                        {ACT_SQUARE, "Change loader"}, {ACT_CIRCLE, "Back"}};
         draw_bottom(hints, 4);
     } else if (g_js_count > 0) {
         draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "SELECTED", true);
@@ -2967,8 +3154,9 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
             draw::text_clip(dx + 20, by + 54, 22, draw::MUTED, remote_js_status(), aw - 40);
         }
         Hint hints[] = {{ACT_UP, "Choose payload"}, {ACT_CROSS, "Send"},
-                        {ACT_SQUARE, "Change loader"}, {ACT_OPTIONS, "Enter IP"}};
-        draw_bottom(hints, 4);
+                        {ACT_SQUARE, "Change loader"}, {ACT_TRIANGLE, "Enter IP"},
+                        {ACT_CIRCLE, "Back"}};
+        draw_bottom(hints, 5);
     } else {
         draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "ADD ONE FROM YOUR PHONE OR PC", true);
         char url[160];
@@ -2979,8 +3167,8 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
         if (has_net_ip(s)) draw::text_clip(dx, py0 + 110, 40, draw::ACCENT, url, aw, true);
         draw::text(dx, py0 + 180, 24, draw::MUTED, "Or copy it to");
         draw::dl()->AddText(platform::font_mono, 24, ImVec2(dx, py0 + 214), draw::TEXT, "sdmc:/switch/Seed7/");
-        Hint hints[] = {{ACT_SQUARE, "Change loader"}, {ACT_CIRCLE, "Home"}, {ACT_R1, "Switch tab"}};
-        draw_bottom(hints, 3);
+        Hint hints[] = {{ACT_SQUARE, "Change loader"}, {ACT_CIRCLE, "Back"}};
+        draw_bottom(hints, 2);
     }
 
     // ---- SENDING overlay ----
@@ -3230,12 +3418,12 @@ void draw_artemis_loader(const Seed7AppSnapshot &s, const UsbCompositeStatus *u)
                                          g_seed_focus == COL_ACTIONS && g_seed_act == 0, false, false);
             g_seed_act_rects[1] = action(ax, aby + bh1 + g, aw, bh2, ACT_CROSS, "Scan again", nullptr,
                                          false, g_seed_focus == COL_ACTIONS && g_seed_act == 1, false, false);
-            g_seed_act_rects[2] = action(ax, aby + bh1 + g + bh2 + g, aw, bh2, ACT_OPTIONS,
-                                         "Enter an IP by hand", nullptr, false,
+            g_seed_act_rects[2] = action(ax, aby + bh1 + g + bh2 + g, aw, bh2, ACT_TRIANGLE,
+                                         "Enter IP manually", nullptr, false,
                                          g_seed_focus == COL_ACTIONS && g_seed_act == 2, false, false);
             Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Connect"},
-                            {ACT_OPTIONS, "Enter IP"}, {ACT_R1, "Switch tab"}};
-            draw_bottom(hints, 4);
+                            {ACT_TRIANGLE, "Enter IP"}};
+            draw_bottom(hints, 3);
         } else {
             draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "NEXT", true);
             draw::text(ax, py0 + 70, 28, draw::MUTED, "A scan takes a few seconds and");
@@ -3247,11 +3435,11 @@ void draw_artemis_loader(const Seed7AppSnapshot &s, const UsbCompositeStatus *u)
             g_seed_act_rects[0] = action(ax, aby + bh2 + g, aw, bh1, ACT_CROSS, "Scan Wi-Fi",
                                          "Looks for port 8080 on your subnet", true,
                                          g_seed_act == 0, false, false);
-            g_seed_act_rects[1] = action(ax, aby + bh2 + g + bh1 + g, aw, bh2, ACT_OPTIONS,
-                                         "Enter an IP by hand", nullptr, false, g_seed_act == 1, false, false);
+            g_seed_act_rects[1] = action(ax, aby + bh2 + g + bh1 + g, aw, bh2, ACT_TRIANGLE,
+                                         "Enter IP manually", nullptr, false, g_seed_act == 1, false, false);
             Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Scan Wi-Fi"},
-                            {ACT_OPTIONS, "Enter IP"}, {ACT_R1, "Switch tab"}};
-            draw_bottom(hints, 4);
+                            {ACT_TRIANGLE, "Enter IP"}};
+            draw_bottom(hints, 3);
         }
         return;
     }
@@ -3958,9 +4146,13 @@ void start_selected() {
 void set_tab(Tab t) {
     if (t == g_tab) return;
     if (g_tab == TAB_LIVE) leave_live();
-    if (g_tab == TAB_LDN) ldn_route_stop_async();  // leaving LDN: tear down LDN
-                                                   // and bring Wi-Fi back on a
-                                                   // worker so the UI stays live
+    if (g_tab == TAB_LDN) ldn_route_stop_async();
+    if (g_tab == TAB_JS) {
+        g_js_wifi_banner = false;
+        g_js_done_ack = true;
+        if (remote_js_phase() == RJS_DONE && !remote_js_busy()) remote_js_reset();
+    }
+    if (g_tab == TAB_ARTEMIS_LOADER) g_seed_done_ack = true;
     g_tab = t;
     g_ldn_focus = COL_LIST;
     g_ldn_act = 0;
@@ -3970,9 +4162,18 @@ void set_tab(Tab t) {
     g_seed_act = 0;
     g_ldn_modal = LM_NONE;
     g_ldn_pending_tab = -1;
+    if (g_tab == TAB_JS) {
+        g_js_wifi_banner = false;
+        g_js_auto_scan = false;
+        g_js_auto_paused = false;
+        g_js_auto_next = 0;
+        g_js_done_ack = true;
+        if (remote_js_phase() == RJS_DONE && !remote_js_busy()) remote_js_reset();
+    }
     if (g_tab == TAB_LIVE) enter_live();
-    if (g_tab == TAB_LDN && !(g_pre_seen & 1u)) { g_pre_seen |= 1u; g_pre_modal = 1; g_pre_guide_doc = 0; }
-    else if (g_tab == TAB_JS && !(g_pre_seen & 2u)) { g_pre_seen |= 2u; g_pre_modal = 2; g_pre_guide_doc = 1; }
+    if (g_tab == TAB_LDN && appletGetAppletType() == AppletType_Application && !(g_pre_seen & 1u)) {
+        g_pre_seen |= 1u; g_pre_modal = 1; g_pre_guide_doc = 0;
+    }
     else if (g_tab == TAB_ARTEMIS_LOADER && !(g_pre_seen & 4u)) { g_pre_seen |= 4u; g_pre_modal = 3; g_pre_guide_doc = 2; }
     else if (g_tab == TAB_LIVE && !usb_link_ready(usb_composite_status())) g_usb_modal = true;
 }
@@ -4028,7 +4229,7 @@ static bool ldn_capture_input(const Input &in) {
             // set_tab tears LDN down on a worker; if we're not switching tabs
             // (pend < 0) do the async teardown ourselves so the UI stays live.
             if (pend >= 0 && pend != TAB_LDN) set_tab((Tab)pend);
-            else ldn_route_stop_async();
+            else ldn_route_leave_lobby_async();
         } else if (stay) {
             g_ldn_modal = LM_NONE;
             g_ldn_pending_tab = -1;
@@ -4128,18 +4329,16 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
     // instead of forcing a trip back through Home. Artemis's confirm sheet
     // keeps focus; LDN is routed through request_tab so a live lobby asks
     // before it is dropped.
-    if (g_tab != TAB_HOME && (in.l || in.r)) {
-        static const Tab order[] = {TAB_SEND, TAB_LIVE, TAB_CONNECT, TAB_LDN,
-                                    TAB_JS, TAB_ARTEMIS_LOADER};
+    if ((g_tab == TAB_LDN || g_tab == TAB_JS || g_tab == TAB_ARTEMIS_LOADER) && (in.l || in.r)) {
+        static const Tab order[] = {TAB_LDN, TAB_JS, TAB_ARTEMIS_LOADER};
         int cur = 0;
-        for (int i = 0; i < 6; i++) if (order[i] == g_tab) { cur = i; break; }
-        int nx = in.r ? (cur + 1) % 6 : (cur + 5) % 6;
+        for (int i = 0; i < 3; i++) if (order[i] == g_tab) { cur = i; break; }
+        int nx = in.r ? (cur + 1) % 3 : (cur + 2) % 3;
         request_tab(order[nx]);
         return;
     }
 
-    // B always returns to the main menu (local sub-modals keep it first).
-    if (in.b && g_tab != TAB_HOME) { set_tab(TAB_HOME); return; }
+    // B is handled per-tab below so multi-step tools can step back cleanly.
 
     switch (g_tab) {
         case TAB_HOME: {
@@ -4165,6 +4364,7 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
             break;
         }
         case TAB_SEND:
+            if (in.b) { set_tab(TAB_HOME); break; }
             if (g_count > 0) {
                 if (in.up) g_cursor = (g_cursor + g_count - 1) % g_count, refresh_preview();
                 if (in.down) g_cursor = (g_cursor + 1) % g_count, refresh_preview();
@@ -4179,6 +4379,7 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
             }
             break;
         case TAB_LIVE:
+            if (in.b) { set_tab(TAB_HOME); break; }
             if (in.touch_down) {
                 for (int i = 0; i < g_live_key_count; i++)
                     if (g_live_keys[i].r.hit(in.tx, in.ty)) { live_key_press(i); break; }
@@ -4186,9 +4387,7 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
             if (in.touch_up) live_key_release();
             break;
         case TAB_LDN: {
-            // Disabled when launched over a non-Civ 7 title: swallow all LDN
-            // input (B / shoulders, handled before this switch, still work).
-            if (ldn_over_foreign_title()) break;
+            if (ldn_over_foreign_title()) { if (in.b) set_tab(TAB_HOME); break; }
             bool joined = ldn_route_joined();
             bool loader_sent = ldn_route_loader_sent();
 
@@ -4196,12 +4395,14 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
                 // ---- STAGE 1: find / pick a lobby ----
                 int nc = ldn_route_scan_count();
                 if (nc <= 0) {
+                    if (in.b) { set_tab(TAB_HOME); break; }
                     if (in.a || in.x || in.y || (in.touch && g_ldn_scan_rect.hit(in.tx, in.ty))) {
                         ldn_route_scan_async();
                         g_ldn_selected = 0;
                     }
                     break;
                 }
+                if (in.b) { ldn_route_clear_scan(); g_ldn_selected = 0; g_ldn_focus = COL_LIST; break; }
                 if (g_ldn_selected >= nc) g_ldn_selected = nc - 1;
                 if (g_ldn_selected < 0) g_ldn_selected = 0;
                 if (g_ldn_focus == COL_LIST) {
@@ -4239,14 +4440,14 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
                 if (in.a) {
                     if (g_ldn_act == 0) { set_tab(TAB_JS); }  // set_tab tears LDN down async
                     else if (g_ldn_act == 1) ldn_route_send_loader();
-                    else ldn_open_leave_confirm(-1);
+                    else ldn_route_leave_lobby_async();
                 }
-                if (in.y) ldn_route_send_loader();
-                if (in.b) ldn_open_leave_confirm(-1);
+                if (in.x) ldn_route_send_loader();
+                if (in.b) ldn_route_leave_lobby_async();
                 if (in.touch) {
                     if (g_ldn_act_rects[0].hit(in.tx, in.ty)) { set_tab(TAB_JS); }
                     else if (g_ldn_act_rects[1].hit(in.tx, in.ty)) ldn_route_send_loader();
-                    else if (g_ldn_act_rects[2].hit(in.tx, in.ty)) ldn_open_leave_confirm(-1);
+                    else if (g_ldn_act_rects[2].hit(in.tx, in.ty)) ldn_route_leave_lobby_async();
                 }
                 break;
             }
@@ -4266,15 +4467,15 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
                 if (in.a) {
                     if (g_ldn_act == 0) ldn_route_send_loader();
                     else if (g_ldn_act == 1) ldn_prompt_test_chat();
-                    else ldn_open_leave_confirm(-1);
+                    else ldn_route_leave_lobby_async();
                 }
             }
-            if (in.y) ldn_prompt_test_chat();
-            if (in.b) ldn_open_leave_confirm(-1);
+            if (in.x) ldn_prompt_test_chat();
+            if (in.b) ldn_route_leave_lobby_async();
             if (in.touch) {
                 if (g_ldn_send_rect.hit(in.tx, in.ty)) ldn_route_send_loader();
                 else if (g_ldn_test_rect.hit(in.tx, in.ty)) ldn_prompt_test_chat();
-                else if (g_ldn_act_rects[2].hit(in.tx, in.ty)) ldn_open_leave_confirm(-1);
+                else if (g_ldn_act_rects[2].hit(in.tx, in.ty)) ldn_route_leave_lobby_async();
                 else
                     for (int i = 0; i < g_ldn_pay_count; i++)
                         if (g_ldn_pay_rects[i].hit(in.tx, in.ty)) {
@@ -4286,6 +4487,7 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
             break;
         }
         case TAB_CONNECT:
+            if (in.b) { set_tab(TAB_HOME); break; }
             if (in.y || (in.touch && g_web_rect.hit(in.tx, in.ty))) {
                 if (httpd_running()) {
                     httpd_stop();
@@ -4301,39 +4503,52 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
             // Manual IP must work in every state, including when a scan found
             // nothing: it used to sit after the finder's early-return, so +
             // did nothing there.
-            if (in.plus) {
-                char buf[64];
-                if (ask_text("Loader IP", "Switch 2 address (port 9026), e.g. 192.168.1.50",
-                             remote_js_loader_ip_str(), buf, sizeof(buf)))
-                    remote_js_set_loader_ip(buf);
-                break;
-            }
+            if (in.x) { js_ask_ip(); break; }
             if (!remote_js_have_loader()) {
                 // ---- STEP 1: the loader finder ----
                 int fcount = remote_js_loader_count();
-                // Scanning is explicit: the on-screen Scan button (A) or touch,
-                // never a stray X/Y press.
-                // ZL matches the "Inject the loader (LDN tab)" button, which
-                // is only offered when the scan came back empty.
-                if (in.zl && fcount <= 0) { set_tab(TAB_LDN); break; }
+                int nact = 3;
+                if (in.b) {
+                    if (fcount > 0) { g_js_auto_paused = true; remote_js_reset(); g_js_focus = COL_ACTIONS; g_js_act = 0; }
+                    else if (local_ap_active() || local_ap_starting()) { js_toggle_local_ap(); }
+                    else set_tab(TAB_HOME);
+                    break;
+                }
+                if (in.y) {
+                    if (fcount > 0) {
+                        g_js_auto_scan = false;
+                        g_js_auto_paused = false;
+                        if (!local_ap_active()) g_js_wifi_banner = true;
+                        remote_js_scan();
+                    } else if (local_ap_active() || local_ap_starting()) {
+                        js_toggle_local_ap();
+                    } else {
+                        g_js_auto_scan = false;
+                        g_js_wifi_banner = true;
+                        remote_js_scan();
+                    }
+                    break;
+                }
                 if (fcount <= 0) g_js_focus = COL_ACTIONS;
+                if (g_js_act >= nact) g_js_act = nact - 1;
                 if (g_js_focus == COL_LIST) {
                     if (fcount > 0 && in.up) g_js_finder_sel = (g_js_finder_sel + fcount - 1) % fcount;
                     if (fcount > 0 && in.down) g_js_finder_sel = (g_js_finder_sel + 1) % fcount;
                     if (in.right) { g_js_focus = COL_ACTIONS; g_js_act = 0; }
                     if (in.a && fcount > 0) js_finder_act(0, fcount);
                 } else {
-                    if (in.up) g_js_act = (g_js_act + 2) % 3;
-                    if (in.down) g_js_act = (g_js_act + 1) % 3;
+                    if (in.up) g_js_act = (g_js_act + nact - 1) % nact;
+                    if (in.down) g_js_act = (g_js_act + 1) % nact;
                     if (in.left && fcount > 0) g_js_focus = COL_LIST;
                     if (in.a) js_finder_act(g_js_act, fcount);
                 }
                 if (in.touch) {
                     if (g_js_rescan_rect.hit(in.tx, in.ty)) {
+                        if (!local_ap_active()) g_js_wifi_banner = true;
                         remote_js_scan();
                     } else {
                         bool hit = false;
-                        for (int i = 0; i < 3; i++)
+                        for (int i = 0; i < nact; i++)
                             if (g_js_act_rects[i].hit(in.tx, in.ty)) {
                                 g_js_focus = COL_ACTIONS;
                                 g_js_act = i;
@@ -4367,8 +4582,9 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
                 if (in.left) g_js_focus = COL_LIST;
                 if (in.a) js_send_selected();
             }
-            // Y/X drop the loader and look again -- "Change loader" on the strip.
-            if (in.x || in.y) { remote_js_reset(); remote_js_scan(); g_js_focus = COL_LIST; g_js_act = 0; }
+            if (in.b) { g_js_auto_paused = true; remote_js_reset(); g_js_focus = COL_ACTIONS; g_js_act = 0; break; }
+            // Y drops the loader and looks again -- "Change loader" on the strip.
+            if (in.y) { remote_js_reset(); remote_js_scan(); g_js_focus = COL_LIST; g_js_act = 0; }
             if (in.touch) {
                 if (g_js_scan_rect.hit(in.tx, in.ty)) {
                     remote_js_reset();
@@ -4392,8 +4608,9 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
         }
         case TAB_ARTEMIS_LOADER: {
             if (seedsow_busy()) break;        // the pushing overlay is modal
-            if (in.plus) { seed_ask_ip(); break; }
+            if (in.x) { seed_ask_ip(); break; }
             if (!g_seed_connected) {
+                if (in.b) { set_tab(TAB_HOME); break; }
                 // ---- STEPS 1-2: find a console, connect to it ----
                 int sn = seedsow_scan_count();
                 int nact = sn > 0 ? 3 : 2;
@@ -4437,7 +4654,7 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
                 break;
             }
             // ---- STEPS 3-4: pick a payload, push it ----
-            if (in.x || in.y) { seed_change_loader(); break; }
+            if (in.b || in.y) { seed_change_loader(); break; }
             int pc = g_seed_payload_count;
             if (g_seed_focus == COL_LIST) {
                 if (pc > 0 && in.up) { g_seed_list_sel = (g_seed_list_sel + pc - 1) % pc; g_seed_done_ack = true; }
@@ -4548,19 +4765,31 @@ extern "C" int seed7_ui_run(void) {
             else g_menu = MENU_NONE;
             in.minus = false;
         }
+        static bool g_plus_consumed = false;
         if (g_menu != MENU_NONE) {
+            g_plus_start = 0;
+            g_plus_consumed = false;
             menu_input(in);
         } else {
             if (in.plus_held) {
-                if (g_plus_start == 0) {
+                if (g_plus_start == 0 && !g_plus_consumed) {
                     g_plus_start = ticks_ms();
-                } else if (ticks_ms() - g_plus_start >= 2000) {
+                } else if (g_plus_start != 0 && ticks_ms() - g_plus_start >= 2000) {
                     g_plus_start = 0;
+                    g_plus_consumed = true;
                     if (s.running) app_request_cancel();
                     g_quit = true;
                 }
             } else {
+                if (g_plus_start != 0 && !g_plus_consumed) {
+                    g_pre_modal = 0;
+                    g_usb_modal = false;
+                    g_launch_popup_pending = PL_NONE;
+                    g_ldn_modal = LM_NONE;
+                    if (g_tab != TAB_HOME && g_overlay != OV_RUNNING) set_tab(TAB_HOME);
+                }
                 g_plus_start = 0;
+                g_plus_consumed = false;
             }
             handle_input(in, s);
         }
@@ -4606,6 +4835,7 @@ extern "C" int seed7_ui_run(void) {
     // hbloader hands to the next launch -- the reopen crash. Now they are joined.
     remote_js_shutdown();
     seedsow_stop();
+    local_ap_stop();
     httpd_request_stop();
     temp_ftp_stop();
     // Keep the applet pumped and the frame repainting while they actually
