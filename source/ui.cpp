@@ -234,13 +234,13 @@ float button(float x, float y, float s, Action a) {
         }
         default: return 0;
     }
-    float fs = s * 0.52f;
+    float fs = s * 0.48f;
     ImVec2 ts = text_size(fs, label, true);
-    float w = ts.x + s * 0.7f;
-    if (w < s * 0.8f) w = s * 0.8f;
-    d->AddRectFilled(ImVec2(x, y + s * 0.10f), ImVec2(x + w, y + s * 0.90f),
-                     IM_COL32(206, 216, 232, 255), s * 0.32f);
-    text_centered(x + w * 0.5f, y + s * 0.5f, fs, IM_COL32(16, 24, 40, 255), label, true);
+    float w = ts.x + s * 0.60f;
+    if (w < s * 0.92f) w = s * 0.92f;
+    d->AddRect(ImVec2(x, y + s * 0.14f), ImVec2(x + w, y + s * 0.86f),
+               MUTED, s * 0.28f, ImDrawFlags_None, 2.0f);
+    text_centered(x + w * 0.5f, y + s * 0.5f, fs, MUTED, label, true);
     return w;
 }
 
@@ -1146,15 +1146,23 @@ void draw_bottom(const Hint *hints, int n) {
     if (g_tab == TAB_LDN && g_ldn_modal != LM_NONE) allow_b = false;
     if (allow_b && !has_b && m < 8) list[m++] = Hint{ACT_CIRCLE, "Return to Menu"};
     for (int i = 0; i < m; i++) x += draw::hint(x, y, list[i].a, list[i].text);
-    // L/R jump between tools.
-    if (allow_b) {
-        x += 8;
-        x += draw::button(x, y, 40, ACT_L1) + 4;
-        x += draw::button(x, y, 40, ACT_R1) + 10;
-        draw::text(x, y + (40 - 30) / 2 - 1, 30, draw::MUTED, "Switch tool");
-    }
     float ty = H - BOTTOM + (BOTTOM - 30) / 2 - 1;
     float cy = H - BOTTOM + BOTTOM * 0.5f - 1;
+    bool is_tool = (g_tab == TAB_LDN || g_tab == TAB_JS || g_tab == TAB_ARTEMIS_LOADER);
+    // < [L] Switch tool [R] > across the 3 main tools.
+    if (allow_b && is_tool) {
+        x += 8;
+        draw::dl()->AddLine(ImVec2(x + 6, cy - 6), ImVec2(x, cy), draw::MUTED, 2.0f);
+        draw::dl()->AddLine(ImVec2(x, cy), ImVec2(x + 6, cy + 6), draw::MUTED, 2.0f);
+        x += 12;
+        x += draw::button(x, y + 2, 40, ACT_L1) + 8;
+        const char *st = "Switch tool";
+        draw::text(x, ty, 30, draw::MUTED, st);
+        x += draw::text_size(30, st).x + 8;
+        x += draw::button(x, y + 2, 40, ACT_R1) + 6;
+        draw::dl()->AddLine(ImVec2(x, cy - 6), ImVec2(x + 6, cy), draw::MUTED, 2.0f);
+        draw::dl()->AddLine(ImVec2(x + 6, cy), ImVec2(x, cy + 6), draw::MUTED, 2.0f);
+    }
     float ir = 15.0f;
     auto draw_sym = [&](float cx, bool plus) {
         draw::dl()->AddCircle(ImVec2(cx, cy), ir, draw::MUTED, 24, 2.0f);
@@ -2481,20 +2489,15 @@ void draw_ldn(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
         draw::text(lx + 28, py0 + ph - 40, 23, draw::MUTED,
                    "Full lobbies can't be joined. Press A on a lobby to join it.");
     } else {
-        // empty / first-run how-to
-        float x = lx + 40, y = py0 + 50;
-        draw::text(x, y, 44, draw::TEXT, "Find a Civ 7 lobby", true);
-        draw::text(x, y + 56, 27, draw::MUTED, "Host a local wireless game on the Switch 2, then scan from here.");
-        const char *steps[3][2] = {
-            {"1  Start Civilization VII on the Switch 2", "Keep both consoles within a few metres"},
-            {"2  Multiplayer > Local wireless > Host game", "Leave the lobby open and waiting for players"},
-            {"3  Press A to scan", "Wi-Fi turns off while this tab is open, and comes back when you leave"},
+        // empty / first-run how-to (matches the 4 top stepper pills)
+        static const char *const steps[4][2] = {
+            {"1  Find lobby", "Open Civ 7 > Multiplayer > Local Wireless > Create Game, then press A"},
+            {"2  Join", "Pick your Switch 2's lobby from the list and press A to join it"},
+            {"3  Inject loader", "Select CIV7-RemoteJSLoader.Seed7 and press A to inject into chat"},
+            {"4  Done", "Press A to continue to RemoteJSLoader (Wi-Fi resumes automatically)"},
         };
-        for (int i = 0; i < 3; i++) {
-            float ry = y + 130 + i * 92;
-            draw::text(x, ry, 30, draw::TEXT, steps[i][0], true);
-            draw::text(x + 40, ry + 40, 23, draw::MUTED, steps[i][1]);
-        }
+        howto(lx + 40, py0 + 50, lw - 80, "Find a Civ 7 lobby",
+              "Host a local wireless lobby in Civ 7 on Switch 2, then scan here.", steps, 4);
     }
 
     // right: lobby detail (or "Next" when empty)
@@ -2840,48 +2843,44 @@ void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
         draw::text(lx + 28, py0 + ph - 40, 23, draw::MUTED,
                    "Press A on a console to use it for the rest of this session.");
     } else if (ap_on || ap_boot) {
-        float px = lx + 40, pw = lw - 80, py = py0 + 68;
+        float px = lx + 40, pw = lw - 80, py = py0 + 54;
         if (ap_boot) {
-            draw::spinner(px + 24, py + 24, 22, draw::ACCENT2);
-            draw::text(px + 68, py + 4, 38, draw::ACCENT2, "Starting Local AP...", true);
+            draw::spinner(px + 22, py + 20, 20, draw::ACCENT2);
+            draw::text(px + 60, py + 2, 36, draw::ACCENT2, "Starting Local AP...", true);
         } else {
-            draw::text(px, py, 40, draw::OK, "Local AP ready for Switch 2", true);
+            draw::text(px, py, 38, draw::OK, "Local AP ready for Switch 2", true);
         }
-        draw::text_clip(px, py + 52, 24, draw::MUTED,
-                        "Connect Switch 2 to this Wi-Fi. DNS blocks Nintendo servers and keeps the link alive.", pw);
-        float ky = py + 114;
-        kv_row(px, ky, pw, "Wi-Fi Name (SSID)", local_ap_ssid(), draw::TEXT); ky += 62;
-        kv_row(px, ky, pw, "Password (WPA2)", local_ap_pass(), draw::ACCENT2); ky += 62;
-        kv_row(px, ky, pw, "AP / DNS Address",
-               local_ap_ip_str()[0] ? local_ap_ip_str() : "starting...", draw::TEXT); ky += 62;
+        draw::text_clip(px, py + 46, 23, draw::MUTED,
+                        "Change these settings on Switch 2 in order (Nintendo servers are blocked automatically).", pw);
+        unsigned o1 = 192, o2 = 168, o3 = 0, o4 = 1;
+        if (local_ap_ip_str()[0]) sscanf(local_ap_ip_str(), "%u.%u.%u.%u", &o1, &o2, &o3, &o4);
+        char gw_ip[32], s2_ip[32];
+        snprintf(gw_ip, sizeof(gw_ip), "%03u.%03u.%03u.%03u", o1, o2, o3, o4);
+        snprintf(s2_ip, sizeof(s2_ip), "%03u.%03u.%03u.%03u", o1, o2, o3, (o4 < 254 ? o4 + 1 : 2));
+        float ky = py + 84, step_y = 56;
+        kv_row(px, ky, pw, "SSID", local_ap_ssid(), draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "Enter Password", local_ap_pass(), draw::ACCENT2); ky += step_y;
+        kv_row(px, ky, pw, "IPv4 Address Settings", "Manual", draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "IP Address (IPv4)", s2_ip, draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "Subnet Mask", "255.255.255.000", draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "Gateway (IPv4)", gw_ip, draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "DNS Settings", "Manual", draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "Primary DNS (IPv4)", gw_ip, draw::TEXT); ky += step_y;
+        kv_row(px, ky, pw, "Secondary DNS (IPv4)", gw_ip, draw::TEXT);
 
-        int cc = local_ap_client_count();
-        char cbuf[96];
-        if (cc <= 0) snprintf(cbuf, sizeof(cbuf), "Waiting for Switch 2 to connect...");
-        else if (cc == 1) snprintf(cbuf, sizeof(cbuf), "1 connected (%s)", local_ap_client_ip_at(0));
-        else snprintf(cbuf, sizeof(cbuf), "%d connected (%s, ...)", cc, local_ap_client_ip_at(0));
-        kv_row(px, ky, pw, "Clients", cbuf, cc > 0 ? draw::OK : draw::MUTED); ky += 62;
-
-        char chk[96];
-        snprintf(chk, sizeof(chk), "HTTP ok: %u   |   DNS ok: %u   blocked: %u",
-                 (unsigned)local_ap_http_hits(), (unsigned)local_ap_dns_allowed(),
-                 (unsigned)local_ap_dns_blocked());
-        kv_row(px, ky, pw, "Switch 2 Checks", chk,
-               local_ap_http_hits() > 0 ? draw::OK : draw::MUTED);
-
-        draw::text_clip(px, py0 + ph - 52, 24, ap_ready_client ? draw::ACCENT : draw::TEXT,
+        draw::text_clip(px, py0 + ph - 48, 24, ap_ready_client ? draw::ACCENT : draw::TEXT,
                         ap_ready_client ? "Switch 2 connected - waiting for Civ 7 RemoteJSLoader on port 9026..."
-                                        : "Once Switch 2 connects and Civ 7 RemoteJSLoader is open, Seed7 will advance automatically.",
+                                        : "Once Switch 2 connects and Civ 7 is open, Seed7 will advance automatically.",
                         pw, true);
     } else {
         static const char *const steps[4][2] = {
-            {"1  Inject the loader over LDN", "Do that in the Civ 7 - LDN Chat Injection tab first"},
-            {"2  Leave Civilization VII open on the Switch 2", "The loader lives inside the game and listens on port 9026"},
-            {"3  Start Local AP (or put both consoles on the same special Wi-Fi)", "Press A to host an offline Switch 2 AP right from this Switch 1"},
-            {"4  Press Y to scan Wi-Fi", "Or press X to enter the Switch 2's IP address manually"},
+            {"1  Find console", "Press A to start Local AP (or Y to scan Wi-Fi), then connect Switch 2"},
+            {"2  Pick payload", "Seed7 advances automatically once Switch 2 answers on port 9026"},
+            {"3  Send", "Choose a Civ 7 payload on your SD card and press A to send it"},
+            {"4  Done", "Watch Civilization VII on Switch 2 for the payload to finish"},
         };
         howto(lx + 40, py0 + 50, lw - 80, "Find the console",
-              "Seed7 looks for a Switch 2 answering on port 9026.", steps, 4);
+              "Prerequisite: inject RemoteJSLoader via LDN and keep Civ 7 open.", steps, 4);
     }
 
     // ---- right: detail for the focused loader, or what to do next ----
@@ -2920,12 +2919,30 @@ void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
                         {ACT_SQUARE, "Rescan"}, {ACT_TRIANGLE, "Enter IP"}, {ACT_CIRCLE, "Back"}};
         draw_bottom(hints, 5);
     } else {
-        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "NEXT", true);
-        draw::text(ax, py0 + 70, 26, draw::MUTED, (ap_on || ap_boot) ? "Scan checks connected Switch 2" : "Start Local AP with no router,");
-        draw::text(ax, py0 + 104, 26, draw::MUTED, (ap_on || ap_boot) ? "clients on port 9026 first." : "or scan your special Wi-Fi.");
-        draw::text_clip(ax, py0 + 160, 22, draw::MUTED,
-                        (ap_on || ap_boot || strcmp(local_ap_status(), "Off") != 0) ? local_ap_status() : remote_js_status(), aw);
         float aby3 = py0 + ph - 24 - (bh1 + 2 * (bh2 + g));
+        if (ap_on || ap_boot) {
+            draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "CONNECTION STATUS", true);
+            int cc = local_ap_client_count();
+            char cbuf[96];
+            if (cc <= 0) snprintf(cbuf, sizeof(cbuf), "Waiting...");
+            else if (cc == 1) snprintf(cbuf, sizeof(cbuf), "1 (%s)", local_ap_client_ip_at(0));
+            else snprintf(cbuf, sizeof(cbuf), "%d (%s, ...)", cc, local_ap_client_ip_at(0));
+            kv_row(ax, py0 + 74, aw, "Clients", cbuf, cc > 0 ? draw::OK : draw::MUTED);
+            char chk[96];
+            snprintf(chk, sizeof(chk), "HTTP %u | DNS %u | blk %u",
+                     (unsigned)local_ap_http_hits(), (unsigned)local_ap_dns_allowed(),
+                     (unsigned)local_ap_dns_blocked());
+            kv_row(ax, py0 + 136, aw, "Switch 2 Checks", chk,
+                   local_ap_http_hits() > 0 ? draw::OK : draw::MUTED);
+            draw::text_clip(ax, py0 + 206, 22, draw::MUTED, local_ap_status(), aw);
+            draw::text_clip(ax, py0 + 242, 22, draw::MUTED, "Auto-detects port 9026 once connected.", aw);
+        } else {
+            draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "NEXT", true);
+            draw::text(ax, py0 + 70, 26, draw::MUTED, "Start Local AP with no router,");
+            draw::text(ax, py0 + 104, 26, draw::MUTED, "or scan your special Wi-Fi.");
+            draw::text_clip(ax, py0 + 160, 22, draw::MUTED,
+                            (strcmp(local_ap_status(), "Off") != 0) ? local_ap_status() : remote_js_status(), aw);
+        }
         if (ap_on || ap_boot) {
             g_js_act_rects[0] = action(ax, aby3, aw, bh1, ACT_CROSS,
                                        "Scan Local AP", "Looks for port 9026 on connected Switch 2", true,
@@ -2935,8 +2952,8 @@ void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
             g_js_act_rects[2] = action(ax, aby3 + bh1 + g + bh2 + g, aw, bh2, ACT_TRIANGLE,
                                        "Enter IP manually", nullptr, false, g_js_act == 2, false, false);
             Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Scan AP"},
-                            {ACT_SQUARE, "Stop AP"}, {ACT_TRIANGLE, "Enter IP"}};
-            draw_bottom(hints, 4);
+                            {ACT_SQUARE, "Stop AP"}, {ACT_TRIANGLE, "Enter IP"}, {ACT_CIRCLE, "Back"}};
+            draw_bottom(hints, 5);
         } else {
             g_js_act_rects[0] = action(ax, aby3, aw, bh1, ACT_CROSS,
                                        "Start Local AP", "Hosts an offline Switch 2 AP from Switch 1", true,
@@ -3043,10 +3060,10 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
         draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "DONE", true);
         char l1[160];
         snprintf(l1, sizeof(l1), "%s", g_js_count > 0 ? g_js_names[g_js_selected] : "payload");
-        done_block(dx, py0 + 70, aw, "Sent to the Switch 2", l1,
-                   "The loader evaluated it on the console.",
-                   "Watch Civilization VII for the result.");
-        draw::text_clip(dx, py0 + 240, 23, draw::MUTED, remote_js_status(), aw);
+        float cy = done_block(dx, py0 + 70, aw, "Sent to the Switch 2", l1,
+                              "The loader evaluated it on the console.",
+                              "Watch Civilization VII for the result.");
+        draw::text_clip(dx, cy + 12, 23, draw::MUTED, remote_js_status(), aw);
         g_js_send_rect = action(dx, aby, aw, bh, ACT_CROSS, "Send it again",
                                 "Runs the same payload once more", true,
                                 g_js_focus == COL_ACTIONS, false, false);
@@ -4297,12 +4314,11 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
     // instead of forcing a trip back through Home. Artemis's confirm sheet
     // keeps focus; LDN is routed through request_tab so a live lobby asks
     // before it is dropped.
-    if (g_tab != TAB_HOME && (in.l || in.r)) {
-        static const Tab order[] = {TAB_SEND, TAB_LIVE, TAB_CONNECT, TAB_LDN,
-                                    TAB_JS, TAB_ARTEMIS_LOADER};
+    if ((g_tab == TAB_LDN || g_tab == TAB_JS || g_tab == TAB_ARTEMIS_LOADER) && (in.l || in.r)) {
+        static const Tab order[] = {TAB_LDN, TAB_JS, TAB_ARTEMIS_LOADER};
         int cur = 0;
-        for (int i = 0; i < 6; i++) if (order[i] == g_tab) { cur = i; break; }
-        int nx = in.r ? (cur + 1) % 6 : (cur + 5) % 6;
+        for (int i = 0; i < 3; i++) if (order[i] == g_tab) { cur = i; break; }
+        int nx = in.r ? (cur + 1) % 3 : (cur + 2) % 3;
         request_tab(order[nx]);
         return;
     }
@@ -4479,6 +4495,7 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
                 int nact = 3;
                 if (in.b) {
                     if (fcount > 0) { g_js_auto_paused = true; remote_js_reset(); g_js_focus = COL_ACTIONS; g_js_act = 0; }
+                    else if (local_ap_active() || local_ap_starting()) { js_toggle_local_ap(); }
                     else set_tab(TAB_HOME);
                     break;
                 }
