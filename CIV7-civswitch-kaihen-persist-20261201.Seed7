@@ -1,5 +1,12 @@
-civswitch-kaihen-persist-20261201 - JS Payload - desc:"CivSwitchFS-kaiHEN persist 20261201 - writes the Civ 7 save with KaiHEN loader"
+civswitch-kaihen-persist-20261201 - CIV 7 Payload - desc:"CivSwitchFS-kaiHEN persist 20261201 - writes the Civ 7 save with KaiHEN loader"
 ---BEGIN---
+---POPUP
+## I confirm that my Switch 2:
+- runs the firmware 23.0.1
+- Has a MicroSD with KaiHEN 20261201
+- This file will overwrite Civilization 7 save file
+- the FS exploit has brick risks that I accept solely
+---ENDPOPUP
 ---PAYLOAD---
 Q0lWUEFZMQpOQU1FGAAAAGNpdnN3aXRjaC1rYWloZW4tcGVyc2lzdFBPUlQEAAAAQiMAAEFTRVRO
 mBcACAB0ZW1wbGF0ZVEwbFdOd0VBQUFBakFBQUFtYkRaQlFJQUFBQUFBQUFBRXdBQVlBRUFBQUJI

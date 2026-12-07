@@ -1,5 +1,11 @@
-civswitch-kaihen-start-20261128 - JS Payload - desc:"CivSwitchFS-kaiHEN start 20261128 - promotion + kaiHEN boot in one eval"
+civswitch-kaihen-start-20261128 - CIV 7 Payload - desc:"CivSwitchFS-kaiHEN start 20261128 - promotion + kaiHEN boot in one eval"
 ---BEGIN---
+---POPUP
+## I confirm that my Switch 2:
+- runs the firmware 23.0.1
+- Has a MicroSD with KaiHEN 20261128
+- the FS exploit has brick risks that I accept solely
+---ENDPOPUP
 ---PAYLOAD---
 Q0lWUEFZMQpOQU1FHwAAAGNpdnN3aXRjaC1rYWloZW4tc3RhcnQtMjAyNjExMjhNU0dTmhUFAChh
 c3luYygpPT57dHJ5e2xldCBiZWdpbkFsbG9jYXRpb25UcmFja2luZzI9ZnVuY3Rpb24oKXtpZihh
