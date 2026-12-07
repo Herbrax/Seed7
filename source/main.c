@@ -15,6 +15,7 @@
 #include "preload.h"
 #include "record.h"
 #include "settings.h"
+#include "sw2_upgrade.h"
 #include "temp_ftp.h"
 #include "switch_init.h"
 #include "update.h"
@@ -82,6 +83,7 @@ int main(int argc, char **argv) {
     unsigned short port = settings_load_port();
     app_init(port);
     app_set_ip(ip);
+    sw2_upgrade_init();
     live_init();
     carry_init();
     record_init();

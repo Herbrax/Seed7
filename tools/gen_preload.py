@@ -12,6 +12,7 @@ FILES = [
     ("seed7_preload_doc_artemis", "Seedsow-Artemis-Tutorial.md"),
     ("seed7_preload_doc_90dns", "90dns-tutorial.md"),
     ("seed7_preload_doc_civswitch", "CIV7-CivSwitch-tutorial.md"),
+    ("seed7_preload_doc_upgrade_sw2", "Upgrade-SW2-Tutorial.md"),
     ("seed7_preload_rjs_persist", "CIV7-RemoteJSLoader-persist.Seed7"),
     ("seed7_preload_kaihen_persist_20261201", "CIV7-civswitch-kaihen-persist-20261201.Seed7"),
     ("seed7_preload_kaihen_persist_20261128", "CIV7-civswitch-kaihen-persist-20261128.Seed7"),

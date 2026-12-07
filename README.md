@@ -50,6 +50,7 @@ Your Switch 2 is running **Seedsow Lullaby Demo** with **alula's Artemis Launche
 | **Civ 7 – LDN Chat Injection** | Scans for local LDN lobbies and injects the CivSwitch payload into Civ 7 chat. No router needed. |
 | **Civ 7 – Remote JS Loader** | Finds a Switch 2 running the RemoteJSLoader (`:9026`) over Wi-Fi and delivers payloads — persist, kaiHEN chain, etc. |
 | **Seedsow – Artemis Loader** | Pushes Artemis payloads (kaiHEN launcher etc.) to a running Artemis server over Wi-Fi. |
+| **Upgrade SW2 to 23.0.1** | Offline stock-firmware update for the Switch 2 over LDN — native Local Version Matching, no sysmodules or IPS patches. |
 | **Scripts** | Lists `.Seed7` files from the SD card and sends the selected one over USB HID, the Remote JS Loader, the Artemis Loader, or LDN. |
 | **Live input** | Real-time keyboard and gamepad mirroring over USB. **Carry Joy-Cons** mirrors the Switch 1 controller to the Switch 2. |
 | **Webapp** | Local HTTP server for uploading `.Seed7` files and self-updating the NRO from a browser. |
@@ -81,6 +82,24 @@ Your Switch 2 is running **Seedsow Lullaby Demo** with **alula's Artemis Launche
 1. Copy `seed7.nro` to `/switch/` on the Switch 1's SD card.
 2. Launch from hbmenu (applet mode recommended if using LDN).
 3. On first launch Seed7 writes its bundled payload files into `sdmc:/switch/Seed7/`.
+
+### Offline Switch 2 firmware upgrade
+
+`Upgrade SW2 to 23.0.1` needs the firmware and your Switch 1 keys on the SD card:
+
+```text
+sdmc:/switch/Seed7/localupdate/
+  firmwares/
+    NX2_23_0_1/        .cnmt + .cnmt.nca + .nca
+  prod.keys            Switch 1 Lockpick_RCM keys
+  config.ini           optional (carrier title, nickname, ...)
+```
+
+Launch Seed7 from the **Album** (Applet mode), open the tool, and read the
+requirements screen: it marks `prod.keys`, the firmware bundle (folder present
+and complete) and Album mode green or red, with the exact path to fix. Then
+verify the firmware once and follow the on-screen LDN steps on the Switch 2. No
+keys or firmware files are bundled with Seed7.
 
 ---
 
@@ -133,6 +152,8 @@ This project is built on top of a lot of public research and tooling. See [CREDI
 **Seedsow chain** — alula (Artemis Launcher), DialingSpoon527 (Seedsow Lua Editor), Malev0 (seedsow-fs-kaihen), rushinz (semi-untethered Lua port), ignotusbucius (seedsow2kaihen + kaihen-switch1-titles)
 
 **kaiHEN / ns2jb** — ouncebrew (kaiHEN, ounce-devkit), kurumuz (kaiHEN, ns2jb fork), pepsipu (ns2jb original research)
+
+**Switch 2 firmware update (LDN)** — JmpCallPoo ([the 23.0.1 LDN procedure](https://gbatemp.net/threads/updating-a-switch-2-to-23-0-1-from-a-modded-switch-1.686892/)) and nx2-local-updater
 
 **Platform** — switchbrew/devkitPro, GNU libmicrohttpd, Dear ImGui, RecurCiv
 

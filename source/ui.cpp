@@ -26,6 +26,7 @@ extern "C" {
 #include "live.h"
 #include "record.h"
 #include "settings.h"
+#include "sw2_upgrade.h"
 #include "temp_ftp.h"
 #include "update.h"
 #include "switch_init.h"
@@ -336,8 +337,8 @@ constexpr float CONTENT_H = H - BOTTOM - CONTENT_Y - 24.0f;
 constexpr float COL_GAP = 24.0f;
 constexpr float SEND_LIST_W = 1120.0f;
 
-enum Tab { TAB_SEND = 0, TAB_LIVE = 1, TAB_CONNECT = 2, TAB_LDN = 3, TAB_JS = 4, TAB_ARTEMIS_LOADER = 5, TAB_HOME = 6 };
-static const int TAB_COUNT = 6;
+enum Tab { TAB_SEND = 0, TAB_LIVE = 1, TAB_CONNECT = 2, TAB_LDN = 3, TAB_JS = 4, TAB_ARTEMIS_LOADER = 5, TAB_SW2_UPGRADE = 6, TAB_HOME = 7 };
+static const int TAB_COUNT = 7;
 enum Overlay { OV_NONE, OV_RUNNING, OV_RESULT };
 enum LiveView { LV_KBD, LV_PAD };
 enum Mode { MODE_TEXT, MODE_SCRIPT, MODE_CHAT, MODE_JS, MODE_ARTEMIS, MODE_UNKNOWN };
@@ -399,8 +400,13 @@ static bool launch_popup_gate(int action, const char *name);
 static void launch_popup_clear(void);
 void launch_popup_commit(void);
 void draw_launch_popup(void);
-static Rect g_home_rects[6];
+static Rect g_home_rects[7];
 static Rect g_rail_rects[4];
+
+// ---- "Upgrade SW2" tool ----
+static int  g_sw2_fw_sel = 0;
+static Rect g_sw2_fw_rects[SW2_MAX_FW_DIRS];
+static Rect g_sw2_act_rects[3];
 static Rect g_modal_close;
 static inline bool usb_link_ready(const UsbCompositeStatus *u) {
     return u && u->initialized && u->pad_ready && u->kbd_ready;
@@ -482,8 +488,8 @@ static short         g_doc_x[DOC_MAX_LINES];    // text x, px from content-left
 static unsigned char g_doc_mark[DOC_MAX_LINES]; // 0 none, 1 bullet dot, 2 quote bar
 static int g_doc_count = 0;
 static int g_doc_scroll = 0;
-static const char *HELP_DOCS[4] = {"CIV7-CivSwitch-tutorial.md", "CIV7-RemoteJs-tutorial.md", "Seedsow-Artemis-Tutorial.md", "90dns-tutorial.md"};
-static const char *HELP_TITLES[4] = {"Civ 7 - CivSwitch LDN", "Civ 7 - Remote JS Loader", "Seedsow - Artemis Loader", "90DNS on Switch 2"};
+static const char *HELP_DOCS[5] = {"CIV7-CivSwitch-tutorial.md", "CIV7-RemoteJs-tutorial.md", "Seedsow-Artemis-Tutorial.md", "90dns-tutorial.md", "Upgrade-SW2-Tutorial.md"};
+static const char *HELP_TITLES[5] = {"Civ 7 - CivSwitch LDN", "Civ 7 - Remote JS Loader", "Seedsow - Artemis Loader", "90DNS on Switch 2", "Upgrade SW2 to 23.0.1"};
 static const int HELP_DOC_COUNT = (int)(sizeof(HELP_DOCS) / sizeof(HELP_DOCS[0]));
 
 // Font size + weight for a block kind (also used to wrap at load time so the
@@ -1084,6 +1090,13 @@ void draw_top(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
         bool ldn_blocked = ldn_over_foreign_title();
         chip_txt = (!ldn_blocked && wifi) ? "LDN ready" : "LDN unavailable";
         dot = (!ldn_blocked && wifi) ? draw::OK : draw::ERR;
+    } else if (g_tab == TAB_SW2_UPGRADE) {
+        Sw2Phase sp = sw2_phase();
+        if (!sw2_album_mode_ok()) { chip_txt = "Album mode needed"; dot = draw::ERR; }
+        else if (sp == SW2_PHASE_SERVING || sp == SW2_PHASE_JOINED ||
+                 sp == SW2_PHASE_STREAMING) { chip_txt = "LDN live"; dot = draw::OK; }
+        else if (!sw2_prod_keys_ok() || sw2_fw_count() == 0) { chip_txt = "Setup needed"; dot = draw::ERR; }
+        else { chip_txt = "LDN ready"; dot = draw::OK; }
     } else if (g_tab == TAB_CONNECT || g_tab == TAB_JS || g_tab == TAB_ARTEMIS_LOADER) {
         chip_txt = wifi ? "Wi-Fi connected" : "Wi-Fi off";
         dot = wifi ? draw::OK : draw::ERR;
@@ -3395,8 +3408,428 @@ void draw_artemis_loader(const Seed7AppSnapshot &s, const UsbCompositeStatus *u)
 
 // ============================ HOME + RAIL + PREFLIGHT =====================
 static Tab home_target(int i) {
-    static const Tab t[6] = {TAB_LDN, TAB_JS, TAB_ARTEMIS_LOADER, TAB_SEND, TAB_LIVE, TAB_CONNECT};
-    return t[i < 0 || i > 5 ? 0 : i];
+    static const Tab t[7] = {TAB_LDN, TAB_JS, TAB_ARTEMIS_LOADER, TAB_SW2_UPGRADE,
+                             TAB_SEND, TAB_LIVE, TAB_CONNECT};
+    return t[i < 0 || i > 6 ? 0 : i];
+}
+// ====================== UPGRADE SW2 (offline LDN firmware) ================
+static void sw2_action_button(Rect &out, float x, float y, float w, float h, Action glyph,
+                              const char *title, const char *sub, bool primary,
+                              bool disabled, bool focus = false) {
+    using namespace ldnui;
+    out = action(x, y, w, h, glyph, title, sub, primary, focus, false, disabled);
+}
+
+// All preflight checks that must pass before hashing several GB / opening LDN.
+static bool sw2_preflight_ok(int fw_sel) {
+    if (!sw2_prod_keys_ok() || !sw2_album_mode_ok()) return false;
+    Sw2FwProbe probe{};
+    if (!sw2_fw_probe(fw_sel, &probe)) return false;
+    return probe.has_sysupdate && probe.content_ncas > 0 && probe.ncas > probe.content_ncas;
+}
+
+// One requirements row: green check / red cross, title, up to two detail lines.
+static void sw2_req_row(float x, float y, float w, bool ok,
+                        const char *title, const char *l1, const char *l2) {
+    draw::rect(x, y, w, 104, draw::PANEL2, 14);
+    draw::frame(x, y, w, 104, ok ? IM_COL32(60, 207, 145, 120) : IM_COL32(255, 107, 107, 150),
+                14, 1.6f);
+    float cx = x + 46, cy = y + 52;
+    draw::dl()->AddCircleFilled(ImVec2(cx, cy), 23, ok ? draw::OK : draw::ERR, 24);
+    if (ok) {
+        ImVec2 ck = draw::text_size(24, "\xE2\x9C\x93", true);
+        draw::text(cx - ck.x / 2, cy - ck.y / 2, 24, draw::BG, "\xE2\x9C\x93", true);
+    } else {
+        ImVec2 xx = draw::text_size(26, "x", true);
+        draw::text(cx - xx.x / 2, cy - xx.y / 2, 26, draw::BG, "x", true);
+    }
+    draw::text_clip(x + 88, y + 14, 27, draw::TEXT, title, w - 108, true);
+    draw::text_clip(x + 88, y + 48, 21, ok ? draw::MUTED : draw::ERR, l1, w - 108);
+    if (l2 && l2[0]) draw::text_clip(x + 88, y + 76, 20, draw::MUTED, l2, w - 108);
+}
+
+void draw_sw2_upgrade(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
+    (void)s; (void)u;
+    using namespace ldnui;
+
+    Sw2Phase sp = sw2_phase();
+    bool blocked = !sw2_album_mode_ok();
+    int fw_n = sw2_fw_count();
+    bool preflight = (sp == SW2_PHASE_IDLE);
+    bool serving = (sp == SW2_PHASE_STARTING || sp == SW2_PHASE_SERVING ||
+                    sp == SW2_PHASE_JOINED || sp == SW2_PHASE_STREAMING);
+    if (g_sw2_fw_sel >= fw_n) g_sw2_fw_sel = fw_n > 0 ? fw_n - 1 : 0;
+    if (g_sw2_fw_sel < 0) g_sw2_fw_sel = 0;
+    bool ready_ok = sw2_preflight_ok(g_sw2_fw_sel);
+    Sw2FwProbe probe{};
+    bool have_probe = sw2_fw_probe(g_sw2_fw_sel, &probe);
+
+    unsigned long long bytes = sw2_bytes();
+    unsigned long long total = sw2_total_bytes();
+    if (total == 0) total = sw2_fw_total_bytes();
+    int pct = total > 0 ? (int)((100.0 * (double)bytes) / (double)total) : 0;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    char pct_s[8];
+    snprintf(pct_s, sizeof(pct_s), "%d%%", pct);
+
+    static const char *labels[4] = {"Firmware", "Verify", "Lobby", "Update"};
+    char sub1[24] = {0}, sub3[24] = {0};
+    if (fw_n > 0) snprintf(sub1, sizeof(sub1), "%d found", fw_n);
+    if (sp == SW2_PHASE_SERVING) snprintf(sub3, sizeof(sub3), "waiting");
+    else if (sp == SW2_PHASE_JOINED) snprintf(sub3, sizeof(sub3), "joined");
+    else if (sp == SW2_PHASE_STREAMING) snprintf(sub3, sizeof(sub3), "%s", pct_s);
+    const char *subs[4] = {sub1, nullptr, sub3, nullptr};
+    int step = 1;
+    if (sp == SW2_PHASE_VERIFYING || sp == SW2_PHASE_READY) step = 2;
+    else if (sp == SW2_PHASE_STARTING || sp == SW2_PHASE_SERVING ||
+             sp == SW2_PHASE_JOINED) step = 3;
+    else if (sp == SW2_PHASE_STREAMING || sp == SW2_PHASE_DONE) step = 4;
+
+    float sx = MARGIN, sw = W - 2 * MARGIN;
+    float py0 = stepper_n(sx, CONTENT_Y, sw, 4, labels, subs, step) + 14;
+    float ph = H - BOTTOM - py0 - 16;
+    float lw = 1120, lx = MARGIN, rx = MARGIN + lw + COL_GAP, rw = W - MARGIN - rx;
+    float ax = rx + 28, aw = rw - 56, gap = 12;
+    float abh = 112, abh2 = 76;
+    float aby = py0 + ph - 28 - abh;
+
+    for (int i = 0; i < SW2_MAX_FW_DIRS; i++) g_sw2_fw_rects[i] = Rect{};
+    for (int i = 0; i < 3; i++) g_sw2_act_rects[i] = Rect{};
+
+    draw::panel(lx, py0, lw, ph);
+    draw::panel(rx, py0, rw, ph);
+
+    // ============================ LEFT PANEL ============================
+    if (preflight) {
+        draw::text(lx + 28, py0 + 22, 24, draw::MUTED, "REQUIREMENTS", true);
+        char l1[192], l2[192];
+
+        bool keys = sw2_prod_keys_ok();
+        snprintf(l1, sizeof(l1), "%s", sw2_prod_keys_msg());
+        snprintf(l2, sizeof(l2), "%s",
+                 keys ? "Full key extraction is verified in the next step."
+                      : "Place your Switch 1 prod.keys at sdmc:/switch/Seed7/localupdate/prod.keys");
+        sw2_req_row(lx + 16, py0 + 72, lw - 32, keys, "prod.keys", l1, l2);
+
+        // One firmware row: folder present AND the selected bundle is complete.
+        bool files_ok = have_probe && probe.has_sysupdate && probe.content_ncas > 0 &&
+                        probe.ncas > probe.content_ncas;
+        if (fw_n == 0) {
+            snprintf(l1, sizeof(l1), "%s", "No folder with a .cnmt file");
+            snprintf(l2, sizeof(l2), "%s",
+                     "Copy it to sdmc:/switch/Seed7/localupdate/firmwares/<NAME>/");
+        } else if (files_ok) {
+            snprintf(l1, sizeof(l1), "%s - %d NCAs, %d metas",
+                     sw2_fw_name(g_sw2_fw_sel), probe.content_ncas, probe.metas);
+            snprintf(l2, sizeof(l2), "%s",
+                     probe.has_exfat ? "SystemUpdate + exFAT / BIP bundle found."
+                                     : "SystemUpdate found - standard firmware bundle.");
+        } else if (have_probe) {
+            const char *why = !probe.has_sysupdate ? "no SystemUpdate .cnmt"
+                            : probe.content_ncas == 0 ? "no content .nca files"
+                                                      : "no .cnmt.nca meta files";
+            snprintf(l1, sizeof(l1), "%s - %s", sw2_fw_name(g_sw2_fw_sel), why);
+            snprintf(l2, sizeof(l2), "%s",
+                     "Incomplete - copy the full 23.0.1 folder into firmwares/<NAME>/.");
+        } else {
+            snprintf(l1, sizeof(l1), "%s", "The selected folder cannot be read");
+            snprintf(l2, sizeof(l2), "%s", "Pick another folder on the right.");
+        }
+        sw2_req_row(lx + 16, py0 + 188, lw - 32, files_ok, "Switch 2 firmware", l1, l2);
+
+        snprintf(l1, sizeof(l1), "%s",
+                 blocked ? "Title takeover cannot open the LDN network"
+                         : "Running in Applet mode - LDN is available");
+        snprintf(l2, sizeof(l2), "%s",
+                 blocked ? "Relaunch Seed7 from the Album (Applet mode)."
+                         : "The access point opens only while the lobby is live.");
+        sw2_req_row(lx + 16, py0 + 304, lw - 32, !blocked, "Album (Applet) mode", l1, l2);
+
+        draw::text(lx + 28, py0 + ph - 44, 22, draw::MUTED,
+                   "The folder is re-scanned when you open this tool or press X.", true);
+    } else if (sp == SW2_PHASE_VERIFYING) {
+        draw::text(lx + 28, py0 + 22, 24, draw::MUTED, "VERIFYING FIRMWARE", true);
+        draw::spinner(lx + lw - 44, py0 + 38, 14, draw::ACCENT);
+
+        unsigned int done = 0, vtot = 0;
+        unsigned long long vby = 0, vtotb = 0;
+        sw2_verify_snapshot(&done, &vtot, &vby, &vtotb);
+        float by = py0 + 96;
+        draw::text(lx + 28, by, 34, draw::TEXT, "Checking every NCA on the SD card", true);
+        draw::text(lx + 28, by + 46, 24, draw::MUTED,
+                   "SHA-256 of the firmware, then the Switch 1 keys. A few minutes for 23.0.1.");
+
+        float bx = lx + 28, bw = lw - 56;
+        draw::rect(bx, by + 110, bw, 24, draw::PANEL2, 12);
+        float frac = vtot > 0 ? (float)done / (float)vtot : 0;
+        if (frac > 1) frac = 1;
+        if (frac > 0) draw::rect(bx, by + 110, bw * frac, 24, draw::ACCENT, 12);
+        char line[96];
+        if (vtot > 0) {
+            snprintf(line, sizeof(line), "%u / %u NCAs - %.1f / %.1f MB",
+                     done, vtot, (double)vby / (1024.0 * 1024.0),
+                     (double)vtotb / (1024.0 * 1024.0));
+        } else {
+            snprintf(line, sizeof(line), "Reading the firmware folder...");
+        }
+        draw::text(lx + 28, by + 146, 26, draw::TEXT, line);
+        draw::text_clip(lx + 28, by + 186, 23, draw::MUTED, sw2_status(), lw - 56);
+        log_tail(lx + 28, py0 + ph - 150, lw - 56, sw2_log_text(), 5);
+    } else {
+        // READY / STARTING / SERVING / JOINED / STREAMING / DONE / ERROR
+        draw::text(lx + 28, py0 + 22, 24, draw::MUTED, "FIRMWARE", true);
+        draw::text_clip(lx + 28, py0 + 62, 40, draw::TEXT, sw2_fw_display(), lw - 56, true);
+        char facts[192];
+        format_size((long long)sw2_fw_total_bytes(), facts, sizeof(facts));
+        char meta[256];
+        snprintf(meta, sizeof(meta), "%d NCAs - %d metas - %s - %s",
+                 sw2_fw_nca_count(), sw2_fw_meta_count(), facts,
+                 sw2_fw_has_exfat() ? "exFAT firmware" : "standard firmware");
+        draw::text_clip(lx + 28, py0 + 112, 24, draw::MUTED, meta, lw - 56);
+        draw::dl()->AddLine(ImVec2(lx + 28, py0 + 156), ImVec2(lx + lw - 28, py0 + 156),
+                            draw::LINE, 1.5f);
+
+        float y = py0 + 180;
+        if (serving) {
+            draw::text(lx + 28, y, 22, draw::MUTED, "LOCAL WIRELESS", true);
+            y += 38;
+            const char *state = sp == SW2_PHASE_STARTING ? "Starting the access point..."
+                              : sp == SW2_PHASE_STREAMING ? "Streaming firmware"
+                              : sw2_client_joined() ? "Switch 2 joined the lobby"
+                              : sw2_client_connected() ? "Switch 2 is connecting"
+                                                       : "Waiting for the Switch 2";
+            ImU32 dotc = (sp == SW2_PHASE_STARTING) ? draw::ACCENT2
+                        : sw2_client_joined() ? draw::OK : draw::MUTED;
+            draw::dl()->AddCircleFilled(ImVec2(lx + 38, y + 14), 8, dotc, 16);
+            draw::text(lx + 58, y, 30, draw::TEXT, state, true);
+            y += 48;
+            char l1[128];
+            snprintf(l1, sizeof(l1), "LCS lobby: TCP 55555   -   content: TCP 55556");
+            draw::text(lx + 28, y, 23, draw::MUTED, l1);
+            y += 34;
+            snprintf(l1, sizeof(l1), "Auto-start: %s   -   nickname: %s",
+                     sw2_auto_start() ? "ON" : "OFF", sw2_nickname());
+            draw::text(lx + 28, y, 23, draw::MUTED, l1);
+            y += 52;
+        }
+
+        if (sp == SW2_PHASE_STREAMING || (sp == SW2_PHASE_DONE && bytes > 0)) {
+            draw::text(lx + 28, y, 80, draw::TEXT, pct_s, true);
+            draw::text(lx + 210, y + 40, 24, draw::MUTED, "of the firmware transferred");
+            float bx = lx + 28, bw = lw - 56;
+            draw::rect(bx, y + 108, bw, 24, draw::PANEL2, 12);
+            if (pct > 0) draw::rect(bx, y + 108, bw * (pct / 100.0f), 24, draw::OK, 12);
+            char l2[128];
+            format_size((long long)bytes, l2, sizeof(l2));
+            char l3[32];
+            format_size((long long)total, l3, sizeof(l3));
+            char l4[192];
+            snprintf(l4, sizeof(l4), "%s / %s   -   %u metas, %u NCAs",
+                     l2, l3, sw2_meta_served(), sw2_content_served());
+            draw::text(lx + 28, y + 144, 24, draw::TEXT, l4);
+            y += 190;
+        }
+
+        if (sp == SW2_PHASE_DONE) {
+            done_block(lx + 28, y, lw - 56, "Switch 2 finished the transfer",
+                       "The console verifies the firmware and reboots to install 23.0.1.",
+                       "Leave it plugged in until it comes back up.", nullptr);
+            y += 170;
+        }
+
+        log_tail(lx + 28, py0 + ph - 132, lw - 56, sw2_log_text(), 5);
+    }
+
+    // ============================ RIGHT PANEL ============================
+    float ry = py0 + 20;
+    if (blocked && !preflight) {
+        draw::rect(ax, ry, aw, 96, IM_COL32(255, 107, 107, 22), 12);
+        draw::frame(ax, ry, aw, 96, IM_COL32(255, 107, 107, 110), 12, 1.4f);
+        draw::text(ax + 20, ry + 14, 26, draw::ERR, "Album (Applet) mode required", true);
+        draw::text_clip(ax + 20, ry + 52, 21, draw::MUTED,
+                        "Launch Seed7 from the Album. Title takeover returns 0xc2cb.", aw - 40);
+        ry += 112;
+    }
+
+    if (preflight) {
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED,
+                   fw_n > 0 ? "FIRMWARE FOLDER" : "WHERE THE FILES GO", true);
+        if (fw_n == 0) {
+            static const char *const steps[3][2] = {
+                {"1  Firmware", "localupdate/firmwares/<NAME>/"},
+                {"2  Keys", "localupdate/prod.keys"},
+                {"3  Re-scan", "Press X in this tool to re-scan"},
+            };
+            howto(ax, py0 + 62, aw, "Copy two things", nullptr, steps, 3);
+        } else {
+            const float rtop = 64, rh = 82, rg = 10;
+            for (int i = 0; i < fw_n && i < SW2_MAX_FW_DIRS; i++) {
+                Rect r{ax, py0 + rtop + i * (rh + rg), aw, rh};
+                if (r.y + rh > aby - 16) break;
+                g_sw2_fw_rects[i] = r;
+                bool sel = i == g_sw2_fw_sel;
+                draw::rect(r.x, r.y, r.w, r.h, sel ? draw::SEL : draw::PANEL2, 12);
+                draw::frame(r.x, r.y, r.w, r.h, sel ? draw::ACCENT : draw::LINE, 12,
+                            sel ? 2.4f : 1.2f);
+                draw::text_clip(r.x + 20, r.y + 14, 28, draw::TEXT, sw2_fw_name(i), r.w - 150, true);
+                Sw2FwProbe p{};
+                char sub[96];
+                if (sw2_fw_probe(i, &p))
+                    snprintf(sub, sizeof(sub), "%d NCAs - %d metas%s", p.ncas, p.metas,
+                             p.has_sysupdate ? " - SystemUpdate" : " - incomplete");
+                else snprintf(sub, sizeof(sub), "Folder cannot be read");
+                draw::text_clip(r.x + 20, r.y + 50, 20, draw::MUTED, sub, r.w - 40);
+                ImVec2 st = draw::text_size(18, sel ? "SELECTED" : "PICK", true);
+                float bw = st.x + 22;
+                draw::rect(r.x + r.w - 16 - bw, r.y + (r.h - 28) / 2, bw, 28,
+                           sel ? IM_COL32(47, 140, 255, 40) : IM_COL32(60, 207, 145, 26), 8);
+                draw::text(r.x + r.w - 16 - bw + 11, r.y + (r.h - st.y) / 2, 18,
+                           sel ? draw::ACCENT : draw::OK, sel ? "SELECTED" : "PICK", true);
+            }
+
+            if (!ready_ok) {
+                draw::rect(ax, aby - 78, aw, 62, IM_COL32(255, 107, 107, 22), 12);
+                draw::frame(ax, aby - 78, aw, 62, IM_COL32(255, 107, 107, 120), 12, 1.3f);
+                draw::text(ax + 16, aby - 64, 25, draw::ERR, "This tool cannot run yet", true);
+                draw::text_clip(ax + 16, aby - 34, 20, draw::MUTED,
+                                "Fix the red checks on the left, then come back.", aw - 32);
+            }
+            sw2_action_button(g_sw2_act_rects[0], ax, aby, aw, abh, ACT_CROSS,
+                              "Verify the firmware",
+                              ready_ok ? "Hashes the NCAs and extracts the keys - nothing is sent yet"
+                                       : "Fix the red checks first",
+                              true, !ready_ok);
+            if (ready_ok) {
+                Hint hints[] = {{ACT_UP, "Choose folder"}, {ACT_CROSS, "Verify"},
+                                {ACT_TRIANGLE, "Rescan"}};
+                draw_bottom(hints, 3);
+            } else {
+                Hint hints[] = {{ACT_UP, "Choose folder"}, {ACT_TRIANGLE, "Rescan"}};
+                draw_bottom(hints, 2);
+            }
+        }
+        if (fw_n == 0) {
+            Hint hints[] = {{ACT_TRIANGLE, "Rescan"}};
+            draw_bottom(hints, 1);
+        }
+    } else if (sp == SW2_PHASE_VERIFYING) {
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "CHECKING", true);
+        draw::text(ax, ry + 50, 34, draw::TEXT, "Hashing the firmware", true);
+        draw::text(ax, ry + 96, 24, draw::MUTED, "This reads every NCA on the SD card.");
+        draw::text(ax, ry + 132, 24, draw::MUTED, "You can press B; the check is cancelled.");
+        draw::text_clip(ax, ry + 200, 23, draw::MUTED, sw2_status(), aw);
+        Hint hints[] = {{ACT_NONE, ""}};
+        draw_bottom(hints, 0);
+    } else if (sp == SW2_PHASE_ERROR) {
+        bool fwok = sw2_fw_ok();
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "PROBLEM", true);
+        draw::rect(ax, ry + 40, aw, 118, IM_COL32(255, 107, 107, 22), 12);
+        draw::frame(ax, ry + 40, aw, 118, IM_COL32(255, 107, 107, 110), 12, 1.4f);
+        draw::text(ax + 20, ry + 56, 28, draw::ERR,
+                   fwok ? "The lobby could not start" : "Firmware could not be prepared", true);
+        draw::text_clip(ax + 20, ry + 96, 22, draw::MUTED, sw2_status(), aw - 40);
+        draw::text_clip(ax + 20, ry + 126, 21, draw::MUTED,
+                        "The log at the left names the failing step.", aw - 40);
+        if (fwok) {
+            sw2_action_button(g_sw2_act_rects[0], ax, aby, aw, abh, ACT_CROSS,
+                              "Try the lobby again",
+                              "Re-opens the LDN access point and servers",
+                              true, blocked);
+            sw2_action_button(g_sw2_act_rects[1], ax, aby + abh + gap, aw, abh2, ACT_TRIANGLE,
+                              "Check the firmware again",
+                              "Re-hash the NCAs and re-extract the keys", false, false);
+            Hint hints[] = {{ACT_CROSS, "Try again"}, {ACT_TRIANGLE, "Verify again"}};
+            draw_bottom(hints, 2);
+        } else {
+            sw2_action_button(g_sw2_act_rects[0], ax, aby, aw, abh, ACT_CROSS,
+                              "Check again", "Re-read the firmware folder and prod.keys",
+                              true, false);
+            Hint hints[] = {{ACT_CROSS, "Check again"}};
+            draw_bottom(hints, 1);
+        }
+    } else if (sp == SW2_PHASE_READY || sp == SW2_PHASE_DONE) {
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "READY", true);
+        float ty = ry + 46;
+        draw::text(ax, ty, 34, draw::TEXT, "Start the local update", true);
+        draw::text(ax, ty + 48, 24, draw::MUTED,
+                   "The Switch 2 must be on stock firmware and on this local wireless.");
+        draw::text(ax, ty + 96, 22, draw::MUTED, "On the Switch 2:", true);
+        draw::text(ax, ty + 132, 24, draw::TEXT, "System Settings - System - System Update");
+        draw::text(ax, ty + 168, 24, draw::TEXT, "Choose 'Via local users', then join this lobby.");
+        draw::text(ax, ty + 204, 24, draw::TEXT, "A second A here starts the transfer.");
+        draw::text_clip(ax, ty + 260, 22, draw::MUTED,
+                        "Seed7 takes over the radio, so the web server pauses while the lobby is live.", aw);
+
+        sw2_action_button(g_sw2_act_rects[0], ax, aby, aw, abh, ACT_CROSS,
+                          sp == SW2_PHASE_DONE ? "Serve another console" : "Start local update",
+                          blocked ? "Album (Applet) mode is required"
+                                  : "Advertise the lobby on local wireless",
+                          true, blocked);
+        sw2_action_button(g_sw2_act_rects[1], ax, aby + abh + gap, aw, abh2, ACT_TRIANGLE,
+                          "Check the firmware again",
+                          "Re-hash the NCAs and re-extract the keys", false, false);
+        Hint hints[] = {{ACT_CROSS, "Start"}, {ACT_TRIANGLE, "Verify again"}};
+        draw_bottom(hints, 2);
+    } else if (sp == SW2_PHASE_STARTING || sp == SW2_PHASE_SERVING || sp == SW2_PHASE_JOINED) {
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "LOCAL WIRELESS", true);
+        bool starting = sp == SW2_PHASE_STARTING;
+        bool joined = sw2_client_joined();
+        conn_strip(ax, ry, aw, 84, joined ? draw::OK : draw::ACCENT2, starting,
+                   starting ? "Starting the LDN lobby"
+                            : joined ? "Switch 2 joined - ready" : "Lobby live - waiting",
+                   starting ? "Opening the access point and servers"
+                            : joined ? "Press A to send the SystemUpdate trigger"
+                                     : "Waiting for the Switch 2 to join", ACT_NONE, nullptr);
+        float ty = ry + 108;
+        draw::text(ax, ty, 28, draw::TEXT,
+                   joined ? "The console is in the lobby." : "Waiting for the Switch 2.", true);
+        draw::text(ax, ty + 42, 23, draw::MUTED,
+                   "On the Switch 2: System Settings - System - System Update -");
+        draw::text(ax, ty + 74, 23, draw::MUTED, "Via local users, then pick this lobby.");
+        draw::text(ax, ty + 118, 23, draw::MUTED,
+                   joined ? "Auto-start sends the trigger after about 1.5 seconds."
+                          : "Nothing is written until you press A.");
+
+        float by = py0 + ph - 28 - (abh + gap + abh2 + gap + abh2);
+        sw2_action_button(g_sw2_act_rects[0], ax, by, aw, abh, ACT_CROSS,
+                          starting ? "Please wait..." : "Start the update",
+                          joined ? "Sends the SystemUpdate trigger" : "A Switch 2 must join first",
+                          true, !joined, joined);
+        Rect auto_r = action(ax, by + abh + gap, aw, abh2, ACT_SQUARE,
+                             "Auto-start", sw2_auto_start() ? "ON - triggers on join" : "OFF",
+                             false, false, false, false);
+        toggle_switch(auto_r.x + auto_r.w - 88, auto_r.y + (auto_r.h - 36) / 2, sw2_auto_start());
+        g_sw2_act_rects[1] = auto_r;
+        sw2_action_button(g_sw2_act_rects[2], ax, by + abh + gap + abh2 + gap, aw, abh2,
+                          ACT_CIRCLE, "Stop the lobby",
+                          "Releases LDN and reconnects Wi-Fi", false, false);
+        Hint hints[] = {{ACT_CROSS, "Start update"}, {ACT_SQUARE, "Auto-start"}};
+        draw_bottom(hints, 2);
+    } else if (sp == SW2_PHASE_STREAMING) {
+        draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "UPDATING", true);
+        float ty = ry + 20;
+        draw::text(ax, ty, 34, draw::TEXT, "Sending the firmware", true);
+        draw::text(ax, ty + 48, 24, draw::MUTED,
+                   "The Switch 2 downloads and installs it. Do not touch either console.");
+        char l2[128], l3[32], l4[192];
+        format_size((long long)bytes, l2, sizeof(l2));
+        format_size((long long)total, l3, sizeof(l3));
+        snprintf(l4, sizeof(l4), "%s / %s", l2, l3);
+        draw::text(ax, ty + 110, 26, draw::TEXT, l4);
+        draw::text(ax, ty + 146, 22, draw::MUTED,
+                   "Progress comes from nim's UpdateProgress command.");
+        float by = py0 + ph - 28 - (abh2 + gap + abh2);
+        Rect auto_r = action(ax, by, aw, abh2, ACT_SQUARE, "Auto-start",
+                             sw2_auto_start() ? "ON" : "OFF", false, false, false, false);
+        toggle_switch(auto_r.x + auto_r.w - 88, auto_r.y + (auto_r.h - 36) / 2, sw2_auto_start());
+        g_sw2_act_rects[1] = auto_r;
+        sw2_action_button(g_sw2_act_rects[2], ax, by + abh2 + gap, aw, abh2,
+                          ACT_CIRCLE, "Stop the lobby",
+                          "Only if the transfer is stuck", false, false);
+        Hint hints[] = {{ACT_SQUARE, "Auto-start"}};
+        draw_bottom(hints, 1);
+    }
 }
 void draw_home(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     bool wifi = s.ip[0] && strcmp(s.ip, "unknown") && strcmp(s.ip, "0.0.0.0");
@@ -3478,16 +3911,26 @@ void draw_home(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
 
     float ty = gy + ch + gap + 6;
     draw::text(x, ty, 22, draw::MUTED, "TOOLS", true);
-    static const char *tl[3] = {"Scripts", "Live input", "Webapp"};
-    float tw = (w - 2 * gap) / 3, th = 96;
-    for (int i = 0; i < 3; i++) {
+    static const char *tl[4] = {"Upgrade SW2 to 23.0.1", "Scripts", "Live input", "Webapp"};
+    float tw = (w - 3 * gap) / 4, th = 96;
+    for (int i = 0; i < 4; i++) {
         Rect r{x + i * (tw + gap), ty + 36, tw, th};
         g_home_rects[3 + i] = r;
         bool on = (g_home_sel == 3 + i);
         draw::rect(r.x, r.y, r.w, r.h, on ? IM_COL32(33, 45, 72, 255) : draw::PANEL2, 16);
         draw::frame(r.x, r.y, r.w, r.h, on ? draw::ACCENT : draw::LINE, 16, on ? 2.2f : 1.2f);
-        ImVec2 ts = draw::text_size(28, tl[i], true);
-        draw::text(r.x + (r.w - ts.x) / 2, r.y + (r.h - ts.y) / 2, 28, on ? draw::TEXT : draw::MUTED, tl[i], true);
+        float fs = 28;
+        ImVec2 ts = draw::text_size(fs, tl[i], true);
+        if (ts.x > r.w - 28) {
+            fs = 24;
+            ts = draw::text_size(fs, tl[i], true);
+        }
+        if (ts.x > r.w - 24)
+            draw::text_clip(r.x + 12, r.y + (r.h - ts.y) / 2, fs, on ? draw::TEXT : draw::MUTED,
+                            tl[i], r.w - 24, true);
+        else
+            draw::text(r.x + (r.w - ts.x) / 2, r.y + (r.h - ts.y) / 2, fs,
+                       on ? draw::TEXT : draw::MUTED, tl[i], true);
     }
     Hint hints[] = {{ACT_UP, "Move"}, {ACT_CROSS, "Open"}, {ACT_L1, ""}, {ACT_R1, ""}};
     draw_bottom(hints, 4);
@@ -3563,11 +4006,13 @@ void draw_pre_modal(const Seed7AppSnapshot &s) {
     ldnui::scrim(180);
     int kind = g_pre_modal;
     bool net = (kind == 2 || kind == 3);
-    float cw = 1080, ch = kind == 1 ? 470 : 540;
+    float cw = 1080, ch = kind == 1 ? 470 : kind == 4 ? 560 : 540;
     float cx = (W - cw) / 2, cy = (H - ch) / 2;
     draw::panel(cx, cy, cw, ch);
     const char *title = kind == 1 ? "LDN injection"
-                      : kind == 2 ? "Civ 7 - Remote JS Loader" : "Seedsow - Artemis Loader";
+                      : kind == 2 ? "Civ 7 - Remote JS Loader"
+                      : kind == 3 ? "Seedsow - Artemis Loader"
+                                  : "Upgrade SW2 to 23.0.1";
     draw::text(cx + 40, cy + 26, 32, draw::TEXT, title, true);
     g_pre_guide_btn = {0, 0, 0, 0};
     g_pre_dns_btn = {0, 0, 0, 0};
@@ -3577,6 +4022,18 @@ void draw_pre_modal(const Seed7AppSnapshot &s) {
         draw_wrapped(cx + 40, cy + 200, 24, draw::MUTED, "LDN is local wireless; no router or 90DNS needed.", cw - 80, 30, 2);
         g_pre_guide_btn = {cx + 40, cy + ch - 104, cw - 80, 72};
         modal_action_btn(g_pre_guide_btn, ACT_SQUARE, "Open the Civ 7 LDN guide", true);
+    } else if (kind == 4) {
+        draw_wrapped(cx + 40, cy + 90, 26, draw::TEXT,
+            "Run Seed7 from the Album (Applet mode). LDN needs it; launched over another title the lobby returns 0xc2cb.",
+            cw - 80, 34, 3);
+        draw_wrapped(cx + 40, cy + 200, 24, draw::MUTED,
+            "While the lobby is live the radio belongs to LDN, so Wi-Fi and the web server pause. The Switch 2 stays stock; no sysmodules or IPS patches are used.",
+            cw - 80, 30, 4);
+        draw_wrapped(cx + 40, cy + 320, 24, draw::GOLD,
+            "On the Switch 2: System Settings - System - System Update - Via local users, then join this lobby.",
+            cw - 80, 30, 3);
+        g_pre_guide_btn = {cx + 40, cy + ch - 104, cw - 80, 72};
+        modal_action_btn(g_pre_guide_btn, ACT_SQUARE, "Open the Upgrade SW2 guide", true);
     } else {
         const char *l1 = kind == 2
             ? "To use this tool, make sure your Switch 2 is on the same network as your Switch 1, and that you opened Civilization 7 and started the RemoteJSLoader."
@@ -3596,6 +4053,9 @@ void draw_pre_modal(const Seed7AppSnapshot &s) {
     if (net) {
         Hint hints[] = {{ACT_SQUARE, "Guide"}, {ACT_TRIANGLE, "90DNS"}, {ACT_CROSS, "Close"}, {ACT_CIRCLE, "Close"}};
         draw_bottom(hints, 4);
+    } else if (kind == 4) {
+        Hint hints[] = {{ACT_SQUARE, "Open guide"}, {ACT_CROSS, "Close"}, {ACT_CIRCLE, "Close"}};
+        draw_bottom(hints, 3);
     } else {
         Hint hints[] = {{ACT_SQUARE, "Open guide"}, {ACT_CROSS, "Close"}, {ACT_CIRCLE, "Close"}};
         draw_bottom(hints, 3);
@@ -3796,7 +4256,7 @@ void draw_menu() {
             "",
             "L/R cycle tools  |  B returns Home  |  - this menu  |  hold + exit",
             "",
-            "Built by Herbrax. Credits: Gezine, s8n, alula, and many others.",
+            "Built by Herbrax. Credits: Gezine, s8n, alula, JmpCallPoo + more.",
             "Unofficial and unaffiliated. Trademarks belong to their owners.",
         };
         int nlines = (int)(sizeof(lines) / sizeof(lines[0]));
@@ -3806,20 +4266,21 @@ void draw_menu() {
     } else if (g_menu == MENU_HELP) {
         draw::text(mx + 40, my + 32, 40, draw::TEXT, "Help", true);
         draw::text(mx + 40, my + 84, 22, draw::MUTED, "Pick a guide:", true);
-        static const char *HELP_DESCS[4] = {
+        static const char *HELP_DESCS[5] = {
             "Set up Civ 7 LDN chat injection (CivSwitch).",
             "Send scripts to Civ 7's RemoteJSLoader over Wi-Fi.",
             "Push Artemis payloads to Seedsow over Wi-Fi.",
             "Point the Switch 2 at 90DNS so Nintendo can't nag you.",
+            "Update a stock Switch 2 to 23.0.1 offline over LDN.",
         };
-        float ry = my + 130, rh = 96, rg = 12;
-        for (int i = 0; i < 4; i++) {
+        float ry = my + 126, rh = 84, rg = 10;
+        for (int i = 0; i < HELP_DOC_COUNT; i++) {
             g_menu_item_rects[g_menu_item_count++] = {mx + 40, ry, mw - 80, rh};
             bool on = (i == g_help_sel);
             draw::rect(mx + 40, ry, mw - 80, rh, on ? IM_COL32(33,45,72,255) : draw::PANEL2, 14);
             draw::frame(mx + 40, ry, mw - 80, rh, on ? draw::ACCENT : draw::LINE, 14, on ? 2.0f : 1.2f);
-            draw::text(mx + 68, ry + 22, 30, on ? draw::WHITE : draw::TEXT, HELP_TITLES[i], true);
-            draw::text(mx + 68, ry + 58, 22, draw::MUTED, HELP_DESCS[i], true);
+            draw::text(mx + 68, ry + 16, 28, on ? draw::WHITE : draw::TEXT, HELP_TITLES[i], true);
+            draw::text(mx + 68, ry + 50, 21, draw::MUTED, HELP_DESCS[i], true);
             draw::text(mx + mw - 68 - 14, ry + (rh - 28) / 2, 28, on ? draw::ACCENT : draw::MUTED, ">", true);
             ry += rh + rg;
         }
@@ -3916,8 +4377,8 @@ void menu_input(Input &in) {
                 if (g_menu_item_rects[i].hit(in.tx, in.ty)) { g_menu_sel = i; menu_activate(i); break; }
         }
     } else if (g_menu == MENU_HELP) {
-        if (in.up) g_help_sel = (g_help_sel + 3) % 4;
-        if (in.down) g_help_sel = (g_help_sel + 1) % 4;
+        if (in.up) g_help_sel = (g_help_sel + HELP_DOC_COUNT - 1) % HELP_DOC_COUNT;
+        if (in.down) g_help_sel = (g_help_sel + 1) % HELP_DOC_COUNT;
         if (in.a) { help_open_doc(g_help_sel); g_menu = MENU_DOC; }
         if (in.b) g_menu = MENU_ROOT;
         if (in.touch) {
@@ -3961,6 +4422,16 @@ void set_tab(Tab t) {
     if (g_tab == TAB_LDN) ldn_route_stop_async();  // leaving LDN: tear down LDN
                                                    // and bring Wi-Fi back on a
                                                    // worker so the UI stays live
+    if (g_tab == TAB_SW2_UPGRADE) {
+        // Leaving the upgrade tool releases the radio; verification is also
+        // cancelled so no hidden multi-GB hash keeps running.
+        Sw2Phase sp = sw2_phase();
+        if (sp == SW2_PHASE_VERIFYING || sp == SW2_PHASE_STARTING ||
+            sp == SW2_PHASE_SERVING || sp == SW2_PHASE_JOINED ||
+            sp == SW2_PHASE_STREAMING) {
+            sw2_stop_async();
+        }
+    }
     g_tab = t;
     g_ldn_focus = COL_LIST;
     g_ldn_act = 0;
@@ -3974,7 +4445,14 @@ void set_tab(Tab t) {
     if (g_tab == TAB_LDN && !(g_pre_seen & 1u)) { g_pre_seen |= 1u; g_pre_modal = 1; g_pre_guide_doc = 0; }
     else if (g_tab == TAB_JS && !(g_pre_seen & 2u)) { g_pre_seen |= 2u; g_pre_modal = 2; g_pre_guide_doc = 1; }
     else if (g_tab == TAB_ARTEMIS_LOADER && !(g_pre_seen & 4u)) { g_pre_seen |= 4u; g_pre_modal = 3; g_pre_guide_doc = 2; }
+    else if (g_tab == TAB_SW2_UPGRADE && !(g_pre_seen & 8u)) { g_pre_seen |= 8u; g_pre_modal = 4; g_pre_guide_doc = 4; }
     else if (g_tab == TAB_LIVE && !usb_link_ready(usb_composite_status())) g_usb_modal = true;
+    if (g_tab == TAB_SW2_UPGRADE) {
+        if (sw2_phase() == SW2_PHASE_IDLE) sw2_upgrade_refresh();
+        g_sw2_fw_sel = sw2_fw_selected();
+        int fwn = sw2_fw_count();
+        if (g_sw2_fw_sel >= fwn) g_sw2_fw_sel = fwn > 0 ? fwn - 1 : 0;
+    }
 }
 
 // Switch tabs, but if we're inside a live lobby, ask before leaving it.
@@ -4130,10 +4608,10 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
     // before it is dropped.
     if (g_tab != TAB_HOME && (in.l || in.r)) {
         static const Tab order[] = {TAB_SEND, TAB_LIVE, TAB_CONNECT, TAB_LDN,
-                                    TAB_JS, TAB_ARTEMIS_LOADER};
+                                    TAB_JS, TAB_ARTEMIS_LOADER, TAB_SW2_UPGRADE};
         int cur = 0;
-        for (int i = 0; i < 6; i++) if (order[i] == g_tab) { cur = i; break; }
-        int nx = in.r ? (cur + 1) % 6 : (cur + 5) % 6;
+        for (int i = 0; i < 7; i++) if (order[i] == g_tab) { cur = i; break; }
+        int nx = in.r ? (cur + 1) % 7 : (cur + 6) % 7;
         request_tab(order[nx]);
         return;
     }
@@ -4143,11 +4621,10 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
 
     switch (g_tab) {
         case TAB_HOME: {
-            // Real grid nav: two 2-up card rows then a 3-up tools row, so Down
+            // Real grid nav: a 3-up card row then a 4-up tools row, so Down
             // goes down instead of to the next card on the same row.
-            // Two 3-up rows: the tool cards, then the toolbox row under them.
-            static const int rows[2][3] = {{0, 1, 2}, {3, 4, 5}};
-            static const int rowlen[2] = {3, 3};
+            static const int rows[2][4] = {{0, 1, 2, -1}, {3, 4, 5, 6}};
+            static const int rowlen[2] = {3, 4};
             int ri = 0, ci = 0;
             for (int rr = 0; rr < 2; rr++)
                 for (int cc = 0; cc < rowlen[rr]; cc++)
@@ -4159,7 +4636,7 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
             g_home_sel = rows[ri][ci];
             if (in.a) set_tab(home_target(g_home_sel));
             if (in.touch) {
-                for (int i = 0; i < 6; i++)
+                for (int i = 0; i < 7; i++)
                     if (g_home_rects[i].hit(in.tx, in.ty)) { g_home_sel = i; set_tab(home_target(i)); break; }
             }
             break;
@@ -4468,6 +4945,81 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
             }
             break;
         }
+        case TAB_SW2_UPGRADE: {
+            Sw2Phase sp = sw2_phase();
+            if (sp == SW2_PHASE_VERIFYING || sp == SW2_PHASE_STARTING) break;
+            if (sp == SW2_PHASE_IDLE) {
+                if (in.x) {
+                    sw2_upgrade_refresh();
+                    g_sw2_fw_sel = sw2_fw_selected();
+                    set_toast("Re-scanned localupdate/");
+                    break;
+                }
+                int n = sw2_fw_count();
+                if (n > 0) {
+                    if (g_sw2_fw_sel >= n) g_sw2_fw_sel = n - 1;
+                    if (g_sw2_fw_sel < 0) g_sw2_fw_sel = 0;
+                    if (in.up) g_sw2_fw_sel = (g_sw2_fw_sel + n - 1) % n;
+                    if (in.down) g_sw2_fw_sel = (g_sw2_fw_sel + 1) % n;
+                    bool ok = sw2_preflight_ok(g_sw2_fw_sel);
+                    if (in.a && ok) {
+                        sw2_prepare_async(g_sw2_fw_sel);
+                    } else if (in.a) {
+                        set_toast("Fix the red checks first");
+                    } else if (in.touch) {
+                        if (g_sw2_act_rects[0].hit(in.tx, in.ty) && ok) {
+                            sw2_prepare_async(g_sw2_fw_sel);
+                        } else {
+                            for (int i = 0; i < n && i < SW2_MAX_FW_DIRS; i++)
+                                if (g_sw2_fw_rects[i].hit(in.tx, in.ty)) {
+                                    g_sw2_fw_sel = i;
+                                    break;
+                                }
+                        }
+                    }
+                }
+            } else if (sp == SW2_PHASE_ERROR) {
+                if (in.x) sw2_prepare_async(sw2_fw_selected());
+                else if (in.a) {
+                    if (sw2_album_mode_ok()) sw2_start_async();
+                    else set_toast("Launch Seed7 from the Album (Applet mode)");
+                }
+                if (in.touch) {
+                    if (g_sw2_act_rects[0].hit(in.tx, in.ty)) {
+                        if (sw2_album_mode_ok()) sw2_start_async();
+                        else set_toast("Launch Seed7 from the Album (Applet mode)");
+                    } else if (g_sw2_act_rects[1].hit(in.tx, in.ty)) {
+                        sw2_prepare_async(sw2_fw_selected());
+                    }
+                }
+            } else if (sp == SW2_PHASE_READY || sp == SW2_PHASE_DONE) {
+                if (in.x) sw2_prepare_async(sw2_fw_selected());
+                else if (in.a) {
+                    if (sw2_album_mode_ok()) sw2_start_async();
+                    else set_toast("Launch Seed7 from the Album (Applet mode)");
+                }
+                if (in.touch) {
+                    if (g_sw2_act_rects[0].hit(in.tx, in.ty)) {
+                        if (sw2_album_mode_ok()) sw2_start_async();
+                        else set_toast("Launch Seed7 from the Album (Applet mode)");
+                    } else if (g_sw2_act_rects[1].hit(in.tx, in.ty)) {
+                        sw2_prepare_async(sw2_fw_selected());
+                    }
+                }
+            } else if (sp == SW2_PHASE_SERVING || sp == SW2_PHASE_JOINED) {
+                if (in.a && sw2_client_joined()) sw2_trigger_update();
+                if (in.y) sw2_toggle_auto_start();
+                if (in.touch) {
+                    if (g_sw2_act_rects[0].hit(in.tx, in.ty) && sw2_client_joined()) sw2_trigger_update();
+                    else if (g_sw2_act_rects[1].hit(in.tx, in.ty)) sw2_toggle_auto_start();
+                    else if (g_sw2_act_rects[2].hit(in.tx, in.ty)) sw2_stop_async();
+                }
+            } else if (sp == SW2_PHASE_STREAMING) {
+                if (in.y) sw2_toggle_auto_start();
+                if (in.touch && g_sw2_act_rects[2].hit(in.tx, in.ty)) sw2_stop_async();
+            }
+            break;
+        }
     }
 }
 
@@ -4576,6 +5128,7 @@ extern "C" int seed7_ui_run(void) {
             case TAB_LDN: draw_ldn(s, u); break;
             case TAB_JS: draw_js(s, u); break;
             case TAB_ARTEMIS_LOADER: draw_artemis_loader(s, u); break;
+            case TAB_SW2_UPGRADE: draw_sw2_upgrade(s, u); break;
         }
         if (g_overlay == OV_RUNNING) draw_running(s);
         else if (g_overlay == OV_RESULT) draw_result(s);
@@ -4600,6 +5153,9 @@ extern "C" int seed7_ui_run(void) {
     // returns). ldn_route_shutdown() joins the LDN worker, which honours
     // its stop flag within ~100ms, so it is quick when idle.
     ldn_route_shutdown();
+    // The SW2 upgrade tool owns LDN when it runs: stop its worker (and any
+    // in-flight firmware hash) before sockets/LDN are torn down.
+    sw2_upgrade_shutdown();
     // Join the on-demand worker threads too. These are spawned when you use the
     // JS loader / Artemis / Seedsow tabs; if one is still finishing when we exit,
     // a detached thread would outlive the process and corrupt the heap that

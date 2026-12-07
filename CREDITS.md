@@ -48,6 +48,19 @@ people. Huge thanks to:
   research.
 - **Kurumuz / OunceShell** — [OunceShell](https://github.com/kurumuz/ounceshell).
 
+## Switch 2 firmware update (LDN)
+
+- **JmpCallPoo** — [Updating a Switch 2 to 23.0.1 from a modded Switch 1](https://gbatemp.net/threads/updating-a-switch-2-to-23-0-1-from-a-modded-switch-1.686892/):
+  the research and field-tested procedure for updating a stock Switch 2 over
+  LDN *Local Version Matching* (LCS lobby control and nim contents delivery)
+  that this tool follows. The **Upgrade SW2 to 23.0.1** feature would not exist
+  without it.
+- **nx2-local-updater** — the standalone Switch 1 LDN / `nn::lcs` / nim
+  updater that the **Upgrade SW2 to 23.0.1** tool is ported from: firmware
+  catalog and SHA-256 verification, `prod.keys` key extraction, the LCS host
+  lobby and the nim Contents Delivery server, plus its end-to-end validation
+  against a stock Switch 2.
+
 ## Platform and libraries
 
 - **switchbrew / devkitPro** — libnx, toolchain, conventions.
