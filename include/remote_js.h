@@ -45,7 +45,10 @@ bool         remote_js_is_chain(const char *filename);
 bool         remote_js_is_persist(const char *filename);
 const char  *remote_js_log(void);
 
-/* Lists candidate payload files for the UI. */
+/* Reads optional description from // @desc (for .js) or desc:"..." (for .Seed7). */
+bool remote_js_desc(const char *filename, char *out, size_t outsz);
+
+/* Lists candidate payload files for the UI (favorites & last-used first). */
 int remote_js_list(char out[][128], int max);
 
 #ifdef __cplusplus

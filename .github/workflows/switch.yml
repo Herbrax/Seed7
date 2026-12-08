@@ -22,11 +22,16 @@ on:
     paths-ignore:
       - "**.md"
       - ".github/workflows/new-release.yml"
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - ".github/workflows/new-release.yml"
 
-# A newer push replaces this build; a release or a run by hand is never replaced.
+# A newer push/PR update replaces this build; a release or a run by hand is never replaced.
 concurrency:
-  group: switch-${{ github.event_name == 'push' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  group: switch-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

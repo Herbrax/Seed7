@@ -45,6 +45,7 @@
 #include "app.h"
 #include "local_ap.h"
 #include "seed7.h"
+#include "settings.h"
 
 #ifndef PATH_MAX
 #define PATH_MAX 1024
@@ -1005,6 +1006,7 @@ void remote_js_send(const char *filename) {
     if (g_busy) { pthread_mutex_unlock(&g_lock); return; }
     if (!g_have_loader || !g_ip[0]) { pthread_mutex_unlock(&g_lock); return; }
     g_busy = true;
+    settings_save_last_js(filename);
     g_cancel = false;
     set_status_locked(RJS_SENDING, "Preparing...");
     pthread_mutex_unlock(&g_lock);
@@ -1181,6 +1183,73 @@ static bool seed7_is_js_fast(const char *path) {
     return false;
 }
 
+bool remote_js_desc(const char *filename, char *out, size_t outsz) {
+    if (!filename || !*filename || !out || outsz < 2) return false;
+    out[0] = '\0';
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof(path), "%s/%s", SEED7_DIR, filename) >= (int)sizeof(path))
+        return false;
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+
+    if (has_js_suffix(filename)) {
+        char line[512];
+        for (int ln = 0; ln < 8 && fgets(line, sizeof(line), f); ln++) {
+            char *p = line;
+            if (ln == 0 && (unsigned char)p[0] == 0xEF &&
+                (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;
+            while (*p == ' ' || *p == '\t') p++;
+            if (p[0] == '/' && p[1] == '/') {
+                p += 2;
+                while (*p == ' ' || *p == '\t') p++;
+                if (strncasecmp(p, "@desc", 5) == 0 &&
+                    (p[5] == ' ' || p[5] == '\t' || p[5] == ':')) {
+                    p += 5;
+                    while (*p == ' ' || *p == '\t' || *p == ':') p++;
+                    char *e = p + strlen(p);
+                    while (e > p && (e[-1] == '\r' || e[-1] == '\n' || e[-1] == ' ' || e[-1] == '\t'))
+                        *--e = '\0';
+                    if (*p) {
+                        snprintf(out, outsz, "%s", p);
+                        fclose(f);
+                        return true;
+                    }
+                }
+            }
+        }
+        fclose(f);
+        return false;
+    }
+
+    char line[512];
+    if (fgets(line, sizeof(line), f)) {
+        char *d = strcasestr(line, "desc:\"");
+        if (d) {
+            d += 6;
+            char *end = strchr(d, '"');
+            if (end && end > d) {
+                size_t len = (size_t)(end - d);
+                if (len >= outsz) len = outsz - 1;
+                memcpy(out, d, len);
+                out[len] = '\0';
+                fclose(f);
+                return true;
+            }
+        }
+    }
+    fclose(f);
+    return false;
+}
+
+static int rjs_sort_rank(const char *name, const char *last_js) {
+    bool fav = settings_is_fav_js(name);
+    bool last = (last_js && last_js[0] && strcasecmp(name, last_js) == 0);
+    if (fav && last) return 0;
+    if (fav) return 1;
+    if (last) return 2;
+    return 3;
+}
+
 int remote_js_list(char out[][128], int max) {
     if (!out || max <= 0) return 0;
     DIR *d = opendir(SEED7_DIR);
@@ -1214,9 +1283,14 @@ int remote_js_list(char out[][128], int max) {
     }
     closedir(d);
 
+    char last_js[128] = {0};
+    settings_load_last_js(last_js, sizeof(last_js));
+
     for (int i = 0; i < n - 1; i++) {
         for (int j = i + 1; j < n; j++) {
-            if (strcasecmp(out[i], out[j]) > 0) {
+            int ri = rjs_sort_rank(out[i], last_js);
+            int rj = rjs_sort_rank(out[j], last_js);
+            if (ri > rj || (ri == rj && strcasecmp(out[i], out[j]) > 0)) {
                 char tmp[128];
                 memcpy(tmp, out[i], 128);
                 memcpy(out[i], out[j], 128);
