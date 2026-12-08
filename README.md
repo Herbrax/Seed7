@@ -1,3 +1,12 @@
+> [!NOTE]
+> **Unofficial Fork of [Herbrax/Seed7](https://github.com/Herbrax/Seed7)**
+>
+> This fork adds a built-in Switch 1 Local Access Point (with experimental auto-DHCP & channel picker), one-press LDN-to-AP handoff, and RemoteJSLoader payload favorites/output.
+>
+> - **Download latest build:** [Releases (`seed7.nro`)](https://github.com/Storm-Cosmic/Seed7/releases/latest)
+> - **Upstream status:** Local AP submitted in [Herbrax/Seed7 PR #2](https://github.com/Herbrax/Seed7/pull/2)
+
+---
 <p align="center"><img src="seed7.jpg" alt="Seed7" width="180"></p>
 
 <h1 align="center">Seed7</h1>
