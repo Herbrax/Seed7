@@ -10,6 +10,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -59,9 +60,10 @@ typedef struct {
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t g_thread;
 static bool g_thread_valid = false;
-static volatile bool g_stop = false;
-static volatile bool g_starting = false;
-static volatile bool g_active = false;
+static _Atomic bool g_stop = false;
+static _Atomic bool g_skip_httpd_restore = false;
+static bool g_starting = false;
+static bool g_active = false;
 
 static char     g_ssid[40] = AP_SSID_PREFIX;
 static char     g_ip_str[24] = "";
@@ -148,7 +150,7 @@ static void note_client_ip(uint32_t ip_nbo) {
         struct in_addr a;
         a.s_addr = ip_nbo;
         inet_ntop(AF_INET, &a, g_client_str[g_client_count], sizeof(g_client_str[0]));
-        ap_log("AP: client seen %s", g_client_str[g_client_count]);
+        ap_log("client seen %s", g_client_str[g_client_count]);
         g_client_count++;
     }
     pthread_mutex_unlock(&g_lock);
@@ -228,6 +230,8 @@ static void handle_dhcp_burst(int dhcp_fd, uint32_t ap_ip_nbo, uint32_t ap_mask_
         if (pkt[236] != 99 || pkt[237] != 130 || pkt[238] != 83 || pkt[239] != 99) continue;
 
         uint8_t msg_type = 0;
+        uint32_t req_ip_nbo = 0;
+        bool has_req_ip = false;
         size_t pos = 240;
         while (pos < (size_t)n) {
             uint8_t opt = pkt[pos++];
@@ -237,18 +241,19 @@ static void handle_dhcp_burst(int dhcp_fd, uint32_t ap_ip_nbo, uint32_t ap_mask_
             uint8_t olen = pkt[pos++];
             if (pos + olen > (size_t)n) break;
             if (opt == 53 && olen >= 1) msg_type = pkt[pos];
+            else if (opt == 50 && olen == 4) { memcpy(&req_ip_nbo, pkt + pos, 4); has_req_ip = true; }
             pos += olen;
         }
-
-        uint8_t reply_type = 0;
-        if (msg_type == 1) reply_type = 2;      /* DISCOVER -> OFFER */
-        else if (msg_type == 3) reply_type = 5; /* REQUEST  -> ACK   */
-        else continue;
 
         uint32_t ap_h = ntohl(ap_ip_nbo);
         uint32_t offer_h = ((ap_h & 0xFFu) < 254u) ? (ap_h + 1u) : ((ap_h & 0xFFFFFF00u) | 2u);
         uint32_t offer_nbo = htonl(offer_h);
         uint32_t lease_nbo = htonl(3600u);
+
+        uint8_t reply_type = 0;
+        if (msg_type == 1) reply_type = 2;
+        else if (msg_type == 3) reply_type = (has_req_ip && req_ip_nbo != offer_nbo) ? 6 : 5;
+        else continue;
 
         uint8_t rep[300];
         memset(rep, 0, sizeof(rep));
@@ -256,7 +261,7 @@ static void handle_dhcp_burst(int dhcp_fd, uint32_t ap_ip_nbo, uint32_t ap_mask_
         rep[1] = 1;
         rep[2] = 6;
         memcpy(rep + 4, pkt + 4, 4);     /* xid */
-        rep[10] = pkt[10] | 0x80;        /* broadcast flag */
+        rep[10] = pkt[10];
         rep[11] = pkt[11];
         memcpy(rep + 16, &offer_nbo, 4); /* yiaddr */
         memcpy(rep + 20, &ap_ip_nbo, 4); /* siaddr */
@@ -272,14 +277,18 @@ static void handle_dhcp_burst(int dhcp_fd, uint32_t ap_ip_nbo, uint32_t ap_mask_
         rep[o++] = 6;  rep[o++] = 4; memcpy(rep + o, &ap_ip_nbo, 4); o += 4;
         rep[o++] = 255;
 
+        uint32_t bcast = (ap_ip_nbo & ap_mask_nbo) | ~ap_mask_nbo;
         struct sockaddr_in dst;
         memset(&dst, 0, sizeof(dst));
         dst.sin_family = AF_INET;
         dst.sin_port = htons(AP_DHCP_CLIENT_PORT);
-        dst.sin_addr.s_addr = htonl(INADDR_BROADCAST);
-        if (sendto(dhcp_fd, rep, o, 0, (struct sockaddr *)&dst, sizeof(dst)) < 0 && from.sin_addr.s_addr != 0) {
-            dst.sin_addr.s_addr = from.sin_addr.s_addr;
-            sendto(dhcp_fd, rep, o, 0, (struct sockaddr *)&dst, sizeof(dst));
+        dst.sin_addr.s_addr = bcast;
+        if (sendto(dhcp_fd, rep, o, 0, (struct sockaddr *)&dst, sizeof(dst)) < 0) {
+            dst.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+            if (sendto(dhcp_fd, rep, o, 0, (struct sockaddr *)&dst, sizeof(dst)) < 0 && from.sin_addr.s_addr != 0) {
+                dst.sin_addr.s_addr = from.sin_addr.s_addr;
+                sendto(dhcp_fd, rep, o, 0, (struct sockaddr *)&dst, sizeof(dst));
+            }
         }
 
         char obuf[24] = "";
@@ -334,7 +343,7 @@ static void handle_dns_burst(int dns_fd, uint32_t ap_ip_nbo) {
         uint16_t qdcount = (uint16_t)(((uint16_t)buf[4] << 8) | buf[5]);
         if ((buf[2] & 0xF8) != 0 || qdcount == 0) continue;
 
-        char qname[128];
+        char qname[256];
         int qn_pos = 0;
         int pos = 12;
         bool found_root = false;
@@ -418,6 +427,7 @@ static void close_http_slot(HttpSlot *s) {
     }
     s->len = 0;
     s->started_ms = 0;
+    s->buf[0] = '\0';
 }
 
 static void handle_http_slot(HttpSlot *s) {
@@ -436,6 +446,7 @@ static void handle_http_slot(HttpSlot *s) {
         }
     }
 
+    if (s->len == 0) return;
     if (strstr(s->buf, "\r\n\r\n") != NULL || strstr(s->buf, "\n\n") != NULL) {
         bool is_head = (strncasecmp(s->buf, "HEAD ", 5) == 0);
         send_all_nb(s->fd, kNintendoOk, is_head ? kNintendoHdrLen : kNintendoOkLen);
@@ -591,7 +602,7 @@ static void *ap_worker(void *arg) {
                dhcp_fd >= 0 ? ", DHCP on" : "");
 
     uint64_t last_member_poll = 0;
-    while (!g_stop) {
+    while (!atomic_load(&g_stop)) {
         struct pollfd pfds[3 + AP_MAX_HTTP];
         int slot_map[3 + AP_MAX_HTTP];
         int nfds = 0;
@@ -693,13 +704,15 @@ cleanup:
     g_client_count = 0;
     pthread_mutex_unlock(&g_lock);
 
-    char net_ip[64];
-    local_ip(net_ip, sizeof(net_ip));
-    app_set_ip(net_ip);
-    if (strcmp(net_ip, "unknown") != 0 && !httpd_running()) {
-        httpd_start(settings_load_port());
+    if (!atomic_load(&g_skip_httpd_restore)) {
+        char net_ip[64];
+        local_ip(net_ip, sizeof(net_ip));
+        app_set_ip(net_ip);
+        if (strcmp(net_ip, "unknown") != 0 && !httpd_running()) {
+            httpd_start(settings_load_port());
+        }
     }
-    ap_log("AP: stopped");
+    ap_log("stopped");
     return NULL;
 }
 
@@ -716,7 +729,8 @@ bool local_ap_start(void) {
     if (need_join) pthread_join(g_thread, NULL);
 
     pthread_mutex_lock(&g_lock);
-    g_stop = false;
+    atomic_store(&g_stop, false);
+    atomic_store(&g_skip_httpd_restore, false);
     g_starting = true;
     g_active = false;
     g_ap_ip = 0;
@@ -751,9 +765,10 @@ bool local_ap_start(void) {
     return true;
 }
 
-void local_ap_stop(void) {
+static void local_ap_stop_impl(bool skip_restore) {
     pthread_mutex_lock(&g_lock);
-    g_stop = true;
+    if (skip_restore) atomic_store(&g_skip_httpd_restore, true);
+    atomic_store(&g_stop, true);
     bool need_join = g_thread_valid;
     g_thread_valid = false;
     pthread_mutex_unlock(&g_lock);
@@ -766,6 +781,8 @@ void local_ap_stop(void) {
     snprintf(g_status, sizeof(g_status), "Off");
     pthread_mutex_unlock(&g_lock);
 }
+void local_ap_stop(void) { local_ap_stop_impl(false); }
+void local_ap_shutdown(void) { local_ap_stop_impl(true); }
 
 bool local_ap_active(void) {
     pthread_mutex_lock(&g_lock);
@@ -827,13 +844,14 @@ int local_ap_client_count(void) {
     return n;
 }
 
-const char *local_ap_client_ip_at(int index) {
-    static char buf[24];
+bool local_ap_client_ip_at(int index, char *out, size_t outsz) {
+    if (!out || outsz == 0) return false;
+    out[0] = '\0';
     pthread_mutex_lock(&g_lock);
-    if (index >= 0 && index < g_client_count) snprintf(buf, sizeof(buf), "%s", g_client_str[index]);
-    else buf[0] = '\0';
+    bool ok = (index >= 0 && index < g_client_count && g_client_str[index][0] != '\0');
+    if (ok) snprintf(out, outsz, "%s", g_client_str[index]);
     pthread_mutex_unlock(&g_lock);
-    return buf;
+    return ok;
 }
 
 uint32_t local_ap_dns_allowed(void) {

@@ -407,6 +407,12 @@ static uint64_t g_js_auto_next = 0;
 static uint64_t g_js_ap_client_since = 0;
 static int  g_pre_guide_doc = -1; /* HELP_DOCS index the popup's "open guide" button jumps to */
 static bool g_usb_modal = false;
+static bool g_airplane_modal = false;
+static inline bool is_wireless_enabled(void) {
+    bool on = true;
+    Result rc = nifmIsWirelessCommunicationEnabled(&on);
+    return R_FAILED(rc) || on;
+}
 
 /* Per-payload confirmation popup (set from the .Seed7 file's ---POPUP block).
  * When pending != 0, the modal is shown and A/B dispatches to the right sender. */
@@ -2627,6 +2633,14 @@ void js_refresh_list() {
     if (g_js_count > 0 && g_js_selected >= 0 && g_js_selected < g_js_count)
         snprintf(prev, sizeof(prev), "%s", g_js_names[g_js_selected]);
 
+    char old_names[64][128];
+    char old_descs[64][128];
+    int old_count = g_js_count;
+    if (old_count > 0) {
+        memcpy(old_names, g_js_names, (size_t)old_count * sizeof(old_names[0]));
+        memcpy(old_descs, g_js_descs, (size_t)old_count * sizeof(old_descs[0]));
+    }
+
     g_js_count = remote_js_list(g_js_names, 64);
     char last_js[128] = {0};
     settings_load_last_js(last_js, sizeof(last_js));
@@ -2635,8 +2649,15 @@ void js_refresh_list() {
     for (int i = 0; i < g_js_count; i++) {
         g_js_favs[i] = settings_is_fav_js(g_js_names[i]);
         g_js_is_last[i] = (last_js[0] && strcasecmp(g_js_names[i], last_js) == 0);
-        if (!remote_js_desc(g_js_names[i], g_js_descs[i], sizeof(g_js_descs[i])))
+        int cached = -1;
+        for (int j = 0; j < old_count; j++) {
+            if (strcmp(old_names[j], g_js_names[i]) == 0) { cached = j; break; }
+        }
+        if (cached >= 0) {
+            snprintf(g_js_descs[i], sizeof(g_js_descs[i]), "%s", old_descs[cached]);
+        } else if (!remote_js_desc(g_js_names[i], g_js_descs[i], sizeof(g_js_descs[i]))) {
             g_js_descs[i][0] = '\0';
+        }
         if (prev[0] && strcasecmp(g_js_names[i], prev) == 0) found_prev = i;
     }
     if (found_prev >= 0) g_js_selected = found_prev;
@@ -2725,8 +2746,7 @@ static float draw_wifi_banner(const Seed7AppSnapshot &s) {
     // the moment infrastructure Wi-Fi is back (IP refreshed above) the banner
     // clears, even if the stopper thread is still finishing its httpd restart.
     // ldn_route_stopping() only picks the wording.
-    static bool g_js_wifi_banner_state = false;
-    (void)g_js_wifi_banner_state;
+
     bool wifi = s.ip[0] && strcmp(s.ip, "unknown") != 0 && strcmp(s.ip, "0.0.0.0") != 0;
     if (wifi) { g_js_wifi_banner = false; return 0.0f; }
     if (g_tab == TAB_JS && (!g_js_wifi_banner || local_ap_active() || local_ap_starting())) return 0.0f;
@@ -2955,7 +2975,6 @@ void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     draw::panel(rx, py0, rw, ph);
     float ax = rx + 28, aw = rw - 56;
     float bh1 = 102, bh2 = 66, g = 10;
-    float aby = py0 + ph - 24 - (bh1 + 3 * (bh2 + g));
     if (show_busy) {
         draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "SCANNING", true);
         draw::spinner(rx + 60, py0 + 120, 34, draw::ACCENT);
@@ -2992,9 +3011,11 @@ void draw_js_finder(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
             draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "CONNECTION STATUS", true);
             int cc = local_ap_client_count();
             char cbuf[96];
+            char c0[24] = "";
+            local_ap_client_ip_at(0, c0, sizeof(c0));
             if (cc <= 0) snprintf(cbuf, sizeof(cbuf), "Waiting...");
-            else if (cc == 1) snprintf(cbuf, sizeof(cbuf), "1 (%s)", local_ap_client_ip_at(0));
-            else snprintf(cbuf, sizeof(cbuf), "%d (%s, ...)", cc, local_ap_client_ip_at(0));
+            else if (cc == 1) snprintf(cbuf, sizeof(cbuf), "1 (%s)", c0);
+            else snprintf(cbuf, sizeof(cbuf), "%d (%s, ...)", cc, c0);
             kv_row(ax, py0 + 74, aw, "Clients", cbuf, cc > 0 ? draw::OK : draw::MUTED);
             char chk[96];
             snprintf(chk, sizeof(chk), "HTTP %u | DNS %u | Blocks %u",
@@ -3079,8 +3100,10 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
     // ---- loader strip: who we are talking to, and how to change it ----
     char head[120];
     if (local_ap_active()) {
-        snprintf(head, sizeof(head), rp == RJS_ERROR ? "Local AP - Lost loader at %s" : "Local AP (%s) -> Loader at %s",
-                 rp == RJS_ERROR ? remote_js_loader_ip_str() : local_ap_ssid(), remote_js_loader_ip_str());
+        if (rp == RJS_ERROR)
+            snprintf(head, sizeof(head), "Local AP - Lost loader at %s", remote_js_loader_ip_str());
+        else
+            snprintf(head, sizeof(head), "Local AP (%s) -> Loader at %s", local_ap_ssid(), remote_js_loader_ip_str());
     } else {
         snprintf(head, sizeof(head), rp == RJS_ERROR ? "Lost the loader at %s" : "Loader at %s",
                  remote_js_loader_ip_str());
@@ -3240,11 +3263,10 @@ void draw_js(const Seed7AppSnapshot &s, const UsbCompositeStatus *u) {
             draw::text(dx + 20, by + 16, 30, draw::ERR, "Last send failed", true);
             draw::text_clip(dx + 20, by + 54, 22, draw::MUTED, remote_js_status(), aw - 40);
         }
-        Hint hints[] = {{ACT_UP, "Choose"}, {ACT_CROSS, "Send"},
-                        {ACT_L2, fav ? "Unfavorite" : "Favorite"},
-                        {ACT_SQUARE, "Change loader"}, {ACT_TRIANGLE, "Enter IP"},
+        Hint hints[] = {{ACT_CROSS, "Send"}, {ACT_L2, fav ? "Unfav" : "Fav"},
+                        {ACT_SQUARE, "Loader"}, {ACT_TRIANGLE, "IP"},
                         {ACT_CIRCLE, "Back"}};
-        draw_bottom(hints, 6);
+        draw_bottom(hints, 5);
     } else {
         draw::text(rx + 28, py0 + 22, 22, draw::MUTED, "ADD ONE FROM YOUR PHONE OR PC", true);
         char url[160];
@@ -3895,6 +3917,26 @@ void draw_usb_modal(const UsbCompositeStatus *u) {
     Hint hints[] = {{ACT_CROSS, "Close"}, {ACT_CIRCLE, "Close"}};
     draw_bottom(hints, 2);
 }
+void draw_airplane_modal(void) {
+    ldnui::scrim(200);
+    float cw = 1120, ch = 560, cx = (W - cw) / 2, cy = (H - ch) / 2;
+    draw::panel(cx, cy, cw, ch);
+    draw::frame(cx, cy, cw, ch, draw::ACCENT2, 16, 2.0f);
+    draw::text(cx + 40, cy + 28, 34, draw::ACCENT2, "Airplane Mode is on", true);
+    draw_wrapped(cx + 40, cy + 92, 26, draw::TEXT,
+        "Wireless communication is currently disabled on this Switch 1.", cw - 80, 34, 2);
+    draw_wrapped(cx + 40, cy + 162, 24, draw::MUTED,
+        "Both Civ 7 LDN Chat Injection (LDNCI) and Local Access Point (Local AP) require Switch 1's Wi-Fi radio to be enabled.", cw - 80, 32, 3);
+    draw_wrapped(cx + 40, cy + 266, 24, draw::TEXT,
+        "Hold the HOME button to open Quick Settings, turn Airplane Mode off, and this notice will close automatically.", cw - 80, 32, 3);
+    bool on = is_wireless_enabled();
+    char st[96];
+    snprintf(st, sizeof(st), "Wireless status: %s", on ? "Enabled" : "Disabled (Airplane Mode)");
+    draw::text(cx + 40, cy + 390, 26, on ? draw::OK : draw::ERR, st, true);
+    modal_close_button(cx + cw - 44, cy + 44);
+    Hint hints[] = {{ACT_CROSS, "Continue anyway"}, {ACT_CIRCLE, "Close"}};
+    draw_bottom(hints, 2);
+}
 /* Per-payload confirmation popup. If the .Seed7 at `name` carries a ---POPUP
  * body, store it and park the pending launch action; the caller bails and the
  * modal takes over. Returns true when the launch is intercepted. */
@@ -4253,6 +4295,7 @@ void set_tab(Tab t) {
     if (g_tab == TAB_LIVE) leave_live();
     if (g_tab == TAB_LDN) ldn_route_stop_async();
     if (g_tab == TAB_JS) {
+        if (local_ap_active() || local_ap_starting()) local_ap_stop();
         g_js_wifi_banner = false;
         g_js_done_ack = true;
         if (remote_js_phase() == RJS_DONE && !remote_js_busy()) remote_js_reset();
@@ -4412,6 +4455,10 @@ void handle_input(const Input &in, const Seed7AppSnapshot &s) {
         // tracks the task instead of needing a dismiss press that lands the
         // user back where they started.
         if (usb_link_ready(usb_composite_status()) || in.a || in.b || in.touch) g_usb_modal = false;
+        return;
+    }
+    if (g_airplane_modal) {
+        if (is_wireless_enabled() || in.a || in.b || in.touch) g_airplane_modal = false;
         return;
     }
     if (g_pre_modal) {
@@ -4807,6 +4854,7 @@ extern "C" int seed7_ui_run(void) {
         return 1;
     }
     refresh_entries(true);
+    g_airplane_modal = !is_wireless_enabled();
 
     while (!g_quit) {
         if (!appletMainLoop()) {
@@ -4917,6 +4965,7 @@ extern "C" int seed7_ui_run(void) {
         else if (g_overlay == OV_RESULT) draw_result(s);
         if (g_menu != MENU_NONE) draw_menu();
         if (g_usb_modal) draw_usb_modal(u);
+        if (g_airplane_modal) draw_airplane_modal();
         if (g_pre_modal) draw_pre_modal(s);
         if (g_launch_popup_pending) draw_launch_popup();
         draw_toast();
@@ -4942,7 +4991,7 @@ extern "C" int seed7_ui_run(void) {
     // hbloader hands to the next launch -- the reopen crash. Now they are joined.
     remote_js_shutdown();
     seedsow_stop();
-    local_ap_stop();
+    local_ap_shutdown();
     httpd_request_stop();
     temp_ftp_stop();
     // Keep the applet pumped and the frame repainting while they actually

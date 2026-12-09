@@ -850,8 +850,8 @@ static void *scan_worker(void *argp) {
         int cc = local_ap_client_count();
         for (int ci = 0; ci < cc && n < 1024; ci++) {
             struct in_addr ca;
-            const char *cip = local_ap_client_ip_at(ci);
-            if (cip && cip[0] && inet_pton(AF_INET, cip, &ca) == 1 && ca.s_addr != ip)
+            char cip[24];
+            if (local_ap_client_ip_at(ci, cip, sizeof(cip)) && inet_pton(AF_INET, cip, &ca) == 1 && ca.s_addr != ip)
                 cand[n++] = ca.s_addr;
         }
     }
@@ -1006,10 +1006,10 @@ void remote_js_send(const char *filename) {
     if (g_busy) { pthread_mutex_unlock(&g_lock); return; }
     if (!g_have_loader || !g_ip[0]) { pthread_mutex_unlock(&g_lock); return; }
     g_busy = true;
-    settings_save_last_js(filename);
     g_cancel = false;
     set_status_locked(RJS_SENDING, "Preparing...");
     pthread_mutex_unlock(&g_lock);
+    settings_save_last_js(filename);
 
     SendArgs *a = malloc(sizeof(*a));
     if (!a) {
@@ -1286,17 +1286,27 @@ int remote_js_list(char out[][128], int max) {
     char last_js[128] = {0};
     settings_load_last_js(last_js, sizeof(last_js));
 
+    int *ranks = n > 0 ? malloc((size_t)n * sizeof(int)) : NULL;
+    if (ranks) {
+        for (int i = 0; i < n; i++) ranks[i] = rjs_sort_rank(out[i], last_js);
+    }
     for (int i = 0; i < n - 1; i++) {
         for (int j = i + 1; j < n; j++) {
-            int ri = rjs_sort_rank(out[i], last_js);
-            int rj = rjs_sort_rank(out[j], last_js);
+            int ri = ranks ? ranks[i] : rjs_sort_rank(out[i], last_js);
+            int rj = ranks ? ranks[j] : rjs_sort_rank(out[j], last_js);
             if (ri > rj || (ri == rj && strcasecmp(out[i], out[j]) > 0)) {
                 char tmp[128];
                 memcpy(tmp, out[i], 128);
                 memcpy(out[i], out[j], 128);
                 memcpy(out[j], tmp, 128);
+                if (ranks) {
+                    int tr = ranks[i];
+                    ranks[i] = ranks[j];
+                    ranks[j] = tr;
+                }
             }
         }
     }
+    free(ranks);
     return n;
 }
