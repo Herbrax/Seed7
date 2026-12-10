@@ -50,3 +50,10 @@ relicense them.
 ---
 
 *Trademarks belong to their owners; this project is unofficial and unaffiliated.* See [DISCLAIMER.md](DISCLAIMER.md).
+
+---
+
+## Fork Modification Notice (GPLv3 §5)
+
+- **Speed7** is a modified fork of [Herbrax/Seed7](https://github.com/Herbrax/Seed7), maintained by **StormPrompt** (modified December 10, 2026).
+- Distributed under the same **GNU General Public License v3.0** (LICENSE).

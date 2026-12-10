@@ -116,7 +116,7 @@ static void client_loop(FtpClient *c) {
     char line[1024];
     char cmd[32];
     char arg[768];
-    reply(c->ctrl, "220 Seed7 temp FTP\r\n");
+    reply(c->ctrl, "220 Speed7 temp FTP\r\n");
     snprintf(c->cwd, sizeof(c->cwd), "%s", TEMP_FTP_ROOT);
     for (;;) {
         size_t len = 0;

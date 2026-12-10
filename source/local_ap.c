@@ -26,8 +26,8 @@
 #include "settings.h"
 #include "switch_init.h"
 
-#define AP_SSID_PREFIX  "Seed7"
-#define AP_PASSPHRASE   "seed7pass"
+#define AP_SSID_PREFIX  "Speed7"
+#define AP_PASSPHRASE   "speed7ap"
 #define AP_DNS_PORT         53
 #define AP_DHCP_PORT        67
 #define AP_DHCP_CLIENT_PORT 68
@@ -81,6 +81,8 @@ static uint32_t g_dns_blocked = 0;
 static uint32_t g_http_hits = 0;
 static bool     g_dhcp_active = false;
 static uint32_t g_dhcp_leases = 0;
+static int      g_empty_member_polls = 0;
+static uint64_t g_last_client_activity = 0;
 
 static uint64_t now_ms(void) {
     return armTicksToNs(armGetSystemTick()) / 1000000ull;
@@ -139,6 +141,8 @@ static void note_client_ip(uint32_t ip_nbo) {
         pthread_mutex_unlock(&g_lock);
         return;
     }
+    g_last_client_activity = now_ms();
+    g_empty_member_polls = 0;
     for (int i = 0; i < g_client_count; i++) {
         if (g_clients[i] == ip_nbo) {
             pthread_mutex_unlock(&g_lock);
@@ -156,16 +160,33 @@ static void note_client_ip(uint32_t ip_nbo) {
     pthread_mutex_unlock(&g_lock);
 }
 
-static void refresh_members(void) {
+static void refresh_members(uint32_t ap_ip_nbo) {
     Lp2pNodeInfo members[8];
     s32 total = 0;
     if (R_FAILED(lp2pGetMembers(members, 8, &total))) return;
     if (total > 8) total = 8;
+    int remote = 0;
     for (s32 i = 0; i < total; i++) {
         struct sockaddr_in sin;
         memcpy(&sin, members[i].ip_addr, sizeof(sin));
         if (sin.sin_family == AF_INET && sin.sin_addr.s_addr != 0) {
+            if (sin.sin_addr.s_addr == ap_ip_nbo) continue;
+            remote++;
             note_client_ip(sin.sin_addr.s_addr);
+        } else {
+            remote++;
+        }
+    }
+    if (remote > 0) {
+        g_empty_member_polls = 0;
+    } else {
+        g_empty_member_polls++;
+        if (g_empty_member_polls >= 3 && (now_ms() - g_last_client_activity >= 3000)) {
+            pthread_mutex_lock(&g_lock);
+            bool dropped = (g_client_count > 0);
+            g_client_count = 0;
+            pthread_mutex_unlock(&g_lock);
+            if (dropped) ap_log("client disconnected");
         }
     }
 }
@@ -245,56 +266,94 @@ static void handle_dhcp_burst(int dhcp_fd, uint32_t ap_ip_nbo, uint32_t ap_mask_
             pos += olen;
         }
 
+        uint32_t ciaddr_nbo = 0;
+        memcpy(&ciaddr_nbo, pkt + 12, 4);
         uint32_t ap_h = ntohl(ap_ip_nbo);
         uint32_t offer_h = ((ap_h & 0xFFu) < 254u) ? (ap_h + 1u) : ((ap_h & 0xFFFFFF00u) | 2u);
         uint32_t offer_nbo = htonl(offer_h);
         uint32_t lease_nbo = htonl(3600u);
+        uint32_t t1_nbo = htonl(1800u);
+        uint32_t t2_nbo = htonl(3150u);
+        uint32_t bcast = (ap_ip_nbo & ap_mask_nbo) | ~ap_mask_nbo;
 
         uint8_t reply_type = 0;
-        if (msg_type == 1) reply_type = 2;
-        else if (msg_type == 3) reply_type = (has_req_ip && req_ip_nbo != offer_nbo) ? 6 : 5;
-        else continue;
+        if (msg_type == 1) {
+            reply_type = 2; /* DHCPOFFER */
+        } else if (msg_type == 3) {
+            uint32_t want_ip = has_req_ip ? req_ip_nbo : ciaddr_nbo;
+            if (want_ip != 0 && want_ip != offer_nbo) {
+                uint32_t want_net = want_ip & ap_mask_nbo;
+                uint32_t ap_net = ap_ip_nbo & ap_mask_nbo;
+                if (want_net == ap_net && want_ip != ap_ip_nbo && want_ip != ap_net && want_ip != bcast) {
+                    offer_nbo = want_ip;
+                    reply_type = 5; /* DHCPACK on same subnet */
+                } else {
+                    reply_type = 6; /* DHCPNAK so client restarts DISCOVER cleanly */
+                }
+            } else {
+                reply_type = 5; /* DHCPACK */
+            }
+        } else {
+            continue;
+        }
 
-        uint8_t rep[300];
+        uint8_t rep[320];
         memset(rep, 0, sizeof(rep));
         rep[0] = 2; /* BOOTREPLY */
         rep[1] = 1;
         rep[2] = 6;
         memcpy(rep + 4, pkt + 4, 4);     /* xid */
-        rep[10] = pkt[10];
+        rep[10] = (reply_type == 6) ? 0x80 : (uint8_t)(pkt[10] | (ciaddr_nbo == 0 ? 0x80 : 0x00));
         rep[11] = pkt[11];
-        memcpy(rep + 16, &offer_nbo, 4); /* yiaddr */
-        memcpy(rep + 20, &ap_ip_nbo, 4); /* siaddr */
+        if (reply_type != 6) {
+            if (ciaddr_nbo != 0 && reply_type == 5) memcpy(rep + 12, &ciaddr_nbo, 4);
+            memcpy(rep + 16, &offer_nbo, 4); /* yiaddr */
+            memcpy(rep + 20, &ap_ip_nbo, 4); /* siaddr */
+        }
         memcpy(rep + 28, pkt + 28, 16);  /* chaddr */
         rep[236] = 99; rep[237] = 130; rep[238] = 83; rep[239] = 99;
 
         size_t o = 240;
         rep[o++] = 53; rep[o++] = 1; rep[o++] = reply_type;
         rep[o++] = 54; rep[o++] = 4; memcpy(rep + o, &ap_ip_nbo, 4); o += 4;
-        rep[o++] = 51; rep[o++] = 4; memcpy(rep + o, &lease_nbo, 4); o += 4;
-        rep[o++] = 1;  rep[o++] = 4; memcpy(rep + o, &ap_mask_nbo, 4); o += 4;
-        rep[o++] = 3;  rep[o++] = 4; memcpy(rep + o, &ap_ip_nbo, 4); o += 4;
-        rep[o++] = 6;  rep[o++] = 4; memcpy(rep + o, &ap_ip_nbo, 4); o += 4;
+        if (reply_type != 6) {
+            rep[o++] = 51; rep[o++] = 4; memcpy(rep + o, &lease_nbo, 4); o += 4;
+            rep[o++] = 58; rep[o++] = 4; memcpy(rep + o, &t1_nbo, 4); o += 4;
+            rep[o++] = 59; rep[o++] = 4; memcpy(rep + o, &t2_nbo, 4); o += 4;
+            rep[o++] = 1;  rep[o++] = 4; memcpy(rep + o, &ap_mask_nbo, 4); o += 4;
+            rep[o++] = 28; rep[o++] = 4; memcpy(rep + o, &bcast, 4); o += 4;
+            rep[o++] = 3;  rep[o++] = 4; memcpy(rep + o, &ap_ip_nbo, 4); o += 4;
+            rep[o++] = 6;  rep[o++] = 4; memcpy(rep + o, &ap_ip_nbo, 4); o += 4;
+        }
         rep[o++] = 255;
+        size_t send_len = (o < 300) ? 300 : o;
 
-        uint32_t bcast = (ap_ip_nbo & ap_mask_nbo) | ~ap_mask_nbo;
         struct sockaddr_in dst;
         memset(&dst, 0, sizeof(dst));
         dst.sin_family = AF_INET;
         dst.sin_port = htons(AP_DHCP_CLIENT_PORT);
-        dst.sin_addr.s_addr = bcast;
-        if (sendto(dhcp_fd, rep, o, 0, (struct sockaddr *)&dst, sizeof(dst)) < 0) {
+        bool sent_ok = false;
+        if (reply_type == 5 && ciaddr_nbo != 0 && (pkt[10] & 0x80) == 0) {
+            dst.sin_addr.s_addr = ciaddr_nbo;
+            sent_ok = (sendto(dhcp_fd, rep, send_len, 0, (struct sockaddr *)&dst, sizeof(dst)) >= 0);
+        }
+        if (!sent_ok) {
+            dst.sin_addr.s_addr = bcast;
+            sent_ok = (sendto(dhcp_fd, rep, send_len, 0, (struct sockaddr *)&dst, sizeof(dst)) >= 0);
+        }
+        if (!sent_ok) {
             dst.sin_addr.s_addr = htonl(INADDR_BROADCAST);
-            if (sendto(dhcp_fd, rep, o, 0, (struct sockaddr *)&dst, sizeof(dst)) < 0 && from.sin_addr.s_addr != 0) {
-                dst.sin_addr.s_addr = from.sin_addr.s_addr;
-                sendto(dhcp_fd, rep, o, 0, (struct sockaddr *)&dst, sizeof(dst));
-            }
+            sent_ok = (sendto(dhcp_fd, rep, send_len, 0, (struct sockaddr *)&dst, sizeof(dst)) >= 0);
+        }
+        if (!sent_ok && from.sin_addr.s_addr != 0) {
+            dst.sin_addr.s_addr = from.sin_addr.s_addr;
+            sendto(dhcp_fd, rep, send_len, 0, (struct sockaddr *)&dst, sizeof(dst));
         }
 
         char obuf[24] = "";
         struct in_addr oa; oa.s_addr = offer_nbo;
         inet_ntop(AF_INET, &oa, obuf, sizeof(obuf));
-        ap_log("DHCP %s -> %s", reply_type == 2 ? "OFFER" : "ACK", obuf);
+        ap_log("DHCP %s -> %s", reply_type == 2 ? "OFFER" : (reply_type == 5 ? "ACK" : "NAK"), obuf);
         if (reply_type == 5) {
             pthread_mutex_lock(&g_lock);
             g_dhcp_leases++;
@@ -633,7 +692,7 @@ static void *ap_worker(void *arg) {
             }
         }
 
-        int pr = poll(pfds, (nfds_t)nfds, 150);
+        int pr = poll(pfds, (nfds_t)nfds, 100);
         uint64_t now = now_ms();
 
         if (pr > 0) {
@@ -676,9 +735,13 @@ static void *ap_worker(void *arg) {
             }
         }
 
-        if (now - last_member_poll >= 1000) {
+        pthread_mutex_lock(&g_lock);
+        int cur_cc = g_client_count;
+        pthread_mutex_unlock(&g_lock);
+        uint64_t member_int = (cur_cc == 0) ? 500 : 1000;
+        if (now - last_member_poll >= member_int) {
             last_member_poll = now;
-            refresh_members();
+            refresh_members(ap_ip);
         }
     }
 
@@ -744,6 +807,8 @@ bool local_ap_start(void) {
     g_http_hits = 0;
     g_dhcp_active = false;
     g_dhcp_leases = 0;
+    g_empty_member_polls = 0;
+    g_last_client_activity = 0;
     snprintf(g_status, sizeof(g_status), "Starting local AP...");
     pthread_mutex_unlock(&g_lock);
 

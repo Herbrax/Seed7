@@ -99,5 +99,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           archive: false
-          path: seed7.nro
+          path: speed7.nro
           if-no-files-found: error

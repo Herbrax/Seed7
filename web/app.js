@@ -12,7 +12,7 @@ async function postRaw(url, body) {
 }
 async function upload(file) {
   if (!file) return;
-  if (!/\.seed7$/i.test(file.name)) { setMsg($("uploadMsg"), "Only .Seed7 files are accepted.", "err"); return; }
+  if (!/\.(speed7|seed7)$/i.test(file.name)) { setMsg($("uploadMsg"), "Only .Speed7 or .Seed7 files are accepted.", "err"); return; }
   setMsg($("uploadMsg"), "Uploading " + file.name + "…", "");
   try {
     const d = await postRaw("/api/upload?name=" + encodeURIComponent(file.name), file);
@@ -25,7 +25,7 @@ async function updateNro(file) {
   setMsg($("nroMsg"), "Uploading " + file.name + "…", "");
   try {
     const d = await postRaw("/api/update", file);
-    setMsg($("nroMsg"), "Staged. Reopen Seed7 from hbmenu.", "ok");
+    setMsg($("nroMsg"), "Staged. Reopen Speed7 from hbmenu.", "ok");
   } catch (e) { setMsg($("nroMsg"), "Update failed: " + e.message, "err"); }
 }
 (function wire() {

@@ -30,7 +30,7 @@ static void panel(float x, float y, float w, float h) {
 }
 
 int main() {
-    const char *base = "/Users/herbrax/Documents/GitHub/Seed7/assets/fonts/";
+    const char *base = "./assets/fonts/";
     auto reg = load((std::string(base) + "NotoSans-Regular.ttf").c_str());
     auto bold = load((std::string(base) + "NotoSans-SemiBold.ttf").c_str());
     auto mono = load((std::string(base) + "IBMPlexMono-Medium.ttf").c_str());
@@ -45,7 +45,7 @@ int main() {
     fill_rect(0, 0, W, H, BG);
 
     // top bar wordmark
-    text(FONT_MONO, 48, 36, 24, rgba(245, 243, 236), "Seed7");
+    text(FONT_MONO, 48, 36, 24, rgba(245, 243, 236), "Speed7");
 
     // ---- guide reader panel at ~90% ----
     float mw = 1728, mh = 972, mx = (W - mw) / 2, my = (H - mh) / 2;
@@ -91,7 +91,7 @@ int main() {
     text(FONT_REGULAR, 20, mx + mw - 160, my + mh - 52, MUTED, "1-34 / 92");
 
     // write PPM
-    FILE *o = fopen("/Users/herbrax/Documents/GitHub/Seed7/tools/gfxtest.ppm", "wb");
+    FILE *o = fopen("./tools/gfxtest.ppm", "wb");
     fprintf(o, "P6\n%d %d\n255\n", W, H);
     std::vector<unsigned char> rowbuf(W * 3);
     for (int y = 0; y < H; y++) {

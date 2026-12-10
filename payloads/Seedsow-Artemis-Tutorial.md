@@ -20,7 +20,7 @@ Artemis Launcher, over Wi-Fi.
 1. Open the **Seedsow - Artemis Loader** tool.
 2. Press **A** (Scan Wi-Fi) to find the console, or **+** to type its IP by
    hand. Pick the one answering on port 8080 and press **A** to connect.
-3. Choose an **Artemis Payload** `.Seed7` from the list.
+3. Choose an **Artemis Payload** `.Speed7` from the list.
 4. Press **A** to push it. The payload replays as HTTP requests against the
    launcher; Seedsow can hang for a minute or two - leave both consoles alone.
 5. When it finishes, close Seedsow and reopen it, then press **A** at the

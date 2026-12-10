@@ -178,7 +178,7 @@ void app_get_selected(char *name, size_t len) {
 }
 
 void app_exit_trace(const char *fmt, ...) {
-    FILE *f = fopen("sdmc:/switch/Seed7/exit.log", "a");
+    FILE *f = fopen("sdmc:/switch/Speed7/exit.log", "a");
     if (!f) return;
     va_list args;
     va_start(args, fmt);

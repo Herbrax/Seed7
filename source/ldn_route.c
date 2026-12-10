@@ -94,7 +94,7 @@ static void logf_(const char *fmt, ...) {
         }
     }
     pthread_mutex_unlock(&g_lock);
-    FILE *f = fopen("sdmc:/switch/Seed7/ldn.log", "a");
+    FILE *f = fopen("sdmc:/switch/Speed7/ldn.log", "a");
     if (f) {
         va_list file_args;
         va_start(file_args, fmt);
@@ -544,11 +544,22 @@ static bool lobby_run(Lobby *l, int sock, u32 host_ip) {
 
     u64 start = mono_ms();
     u64 next_attempt = start;
+    u64 next_state_chk = start + 500;
     int attempts = 0;
     u8 pkt[MAXPKT];
+    bool host_lost = false;
 
     while (mono_ms() - start < 300000 && !g_stop) {
         u64 now = mono_ms();
+        if (now >= next_state_chk) {
+            next_state_chk = now + 400;
+            LdnState st = 0;
+            if (R_SUCCEEDED(ldnGetState(&st)) && st != LdnState_StationConnected) {
+                logf_("LDN: link dropped (state=%d)", (int)st);
+                host_lost = true;
+                break;
+            }
+        }
         if (!l->joined && attempts < 3 && now >= next_attempt) {
             attempts++;
             g_join_attempt = attempts;
@@ -652,7 +663,17 @@ static bool lobby_run(Lobby *l, int sock, u32 host_ip) {
             l->t.last_v = mono_ms();
         }
     }
+    bool was_injecting = g_injecting;
     g_injecting = false;
+    if (host_lost && !g_stop) {
+        if (!g_loader_sent || was_injecting) {
+            snprintf(g_join_error, sizeof(g_join_error), "Lobby closed by Switch 2");
+            g_join_failed = true;
+            g_loader_sent = false;
+        }
+        set_status("LDN: lobby closed by Switch 2");
+        return (!was_injecting && g_loader_sent);
+    }
     if (!l->joined && !g_stop) {
         snprintf(g_join_error, sizeof(g_join_error), "The host didn't answer");
         g_join_failed = true;
@@ -1028,6 +1049,8 @@ cleanup:;
     ldnDisconnect();
     ldnCloseStation();
     g_connected = false;
+    g_joined = false;
+    g_injecting = false;
     g_station_open = false;
     g_send_requested = false;
     g_send_test = false;

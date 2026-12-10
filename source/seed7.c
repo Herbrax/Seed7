@@ -28,7 +28,7 @@ bool seed7_name_ok(const char *name) {
     if (!name_safe(name)) return false;
     const char *dot = strrchr(name, '.');
     if (!dot) return false;
-    return strcasecmp(dot, ".seed7") == 0;
+    return strcasecmp(dot, ".speed7") == 0 || strcasecmp(dot, ".seed7") == 0;
 }
 
 /* Upload also accepts standalone .js payloads (stored next to the .Seed7). */
@@ -36,7 +36,7 @@ bool seed7_upload_name_ok(const char *name) {
     if (!name_safe(name)) return false;
     const char *dot = strrchr(name, '.');
     if (!dot) return false;
-    return strcasecmp(dot, ".seed7") == 0;
+    return strcasecmp(dot, ".speed7") == 0 || strcasecmp(dot, ".seed7") == 0;
 }
 
 static bool is_end_marker(const char *line) {

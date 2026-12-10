@@ -2,7 +2,7 @@
 #
 # It is checked first, then the .nro is built by switch.yml. Only if that
 # succeeds is anything changed, by tools/ci-release.sh: a tag v<version> and a
-# release holding seed7.nro. A failed build leaves everything as it was.
+# release holding speed7.nro. A failed build leaves everything as it was.
 #
 # A version that already has a tag: the file is added to that release, built
 # from the branch head. Fixes made since then need a new version.
@@ -61,8 +61,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v8
         with:
-          name: seed7-nro
+          name: speed7-nro
           path: release-files
           skip-decompress: true
       - name: The tag and the release
-        run: bash tools/ci-release.sh release-files/seed7.nro
+        run: bash tools/ci-release.sh release-files/speed7.nro

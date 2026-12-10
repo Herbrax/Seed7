@@ -12,6 +12,8 @@ typedef struct {
     char           last_js[128];
     char           fav_js[SEED7_MAX_FAVS][128];
     int            fav_count;
+    bool           skip_disclaimer;
+    int            ui_mode;
 } Seed7Settings;
 
 static int sanitize_channel(int ch) {
@@ -100,6 +102,24 @@ static void settings_load_all(Seed7Settings *s) {
             }
         }
     }
+
+    key = strstr(buf, "\"skip_disclaimer\"");
+    if (key) {
+        const char *colon = strchr(key, ':');
+        if (colon) {
+            const char *v = skip_ws(colon + 1);
+            s->skip_disclaimer = (strncmp(v, "true", 4) == 0 || *v == '1');
+        }
+    }
+
+    key = strstr(buf, "\"ui_mode\"");
+    if (key) {
+        const char *colon = strchr(key, ':');
+        if (colon) {
+            int m = atoi(colon + 1);
+            s->ui_mode = (m == 1) ? 1 : 0;
+        }
+    }
 }
 
 static bool settings_save_all(const Seed7Settings *s) {
@@ -113,7 +133,8 @@ static bool settings_save_all(const Seed7Settings *s) {
         if (i > 0) fputc(',', f);
         write_json_str(f, s->fav_js[i]);
     }
-    int ok = fprintf(f, "]}\n");
+    int ok = fprintf(f, "],\"skip_disclaimer\":%s,\"ui_mode\":%d}\n",
+                     s->skip_disclaimer ? "true" : "false", s->ui_mode == 1 ? 1 : 0);
     fclose(f);
     return ok > 0;
 }
@@ -194,4 +215,30 @@ bool settings_toggle_fav_js(const char *name) {
     }
     settings_save_all(&s);
     return true;
+}
+
+bool settings_load_skip_disclaimer(void) {
+    Seed7Settings s;
+    settings_load_all(&s);
+    return s.skip_disclaimer;
+}
+
+bool settings_save_skip_disclaimer(bool skip) {
+    Seed7Settings s;
+    settings_load_all(&s);
+    s.skip_disclaimer = skip;
+    return settings_save_all(&s);
+}
+
+int settings_load_ui_mode(void) {
+    Seed7Settings s;
+    settings_load_all(&s);
+    return s.ui_mode == 1 ? 1 : 0;
+}
+
+bool settings_save_ui_mode(int mode) {
+    Seed7Settings s;
+    settings_load_all(&s);
+    s.ui_mode = (mode == 1) ? 1 : 0;
+    return settings_save_all(&s);
 }
