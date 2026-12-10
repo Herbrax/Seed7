@@ -20,6 +20,18 @@
 
 ---
 
+## Requirements
+
+**Switch 1 (Sender)**
+* Atmosphère CFW and Homebrew Menu (`hbmenu`).
+* Launch **Speed7** in **Applet Mode** (Album) or over **Civilization VII** (required for Local Wireless / LDN).
+
+**Switch 2 (Target — Speed7 / kaiHEN Workflow)**
+* **Firmware 23.0.1** (required for the bundled `20261201` kaiHEN chain; Speed7 itself is only the Switch 1 sender, while the actual firmware requirement is set by the kaiHEN payload and matching Switch 2 SD Express files).
+* **Civilization VII** cartridge (Switch 1 version) with an LDN lobby open.
+* Matching **`20261201`** release files on your Switch 2 SD Express card.
+
+---
 ## Installation
 
 1. Download **`speed7.nro`** from [Releases](https://github.com/StormPrompt/Speed7/releases/latest).
