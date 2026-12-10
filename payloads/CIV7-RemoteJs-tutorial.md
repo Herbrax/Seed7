@@ -17,7 +17,7 @@ CivSwitch **RemoteJSLoader** injected, over Wi-Fi.
 1. Open the **Civ 7 - Remote JS Loader** tool on this console.
 2. Press **A** (Scan Wi-Fi) to find the console, or **+** to type its IP by
    hand. Pick the one answering on port 9026 and press **A** to use it.
-3. Choose a payload from the list (a `.js` file or a CIV 7 Payload `.Seed7`).
+3. Choose a payload from the list (a `.js` file or a CIV 7 Payload `.Speed7`).
 4. Press **A** to send it over Wi-Fi. A payload that writes the Civ 7 save
    (PERSIST) asks twice before it commits.
 5. Watch Civilization VII on the Switch 2 for the result. A kaiHEN chain can

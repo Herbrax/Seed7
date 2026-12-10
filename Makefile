@@ -7,13 +7,13 @@ endif
 TOPDIR ?= $(CURDIR)
 include $(DEVKITPRO)/libnx/switch_rules
 
-TARGET      := seed7
+TARGET      := speed7
 BUILD       := build
 SOURCES     := source source/recurciv
 DATA        := data
 INCLUDES    := include/recurciv include vendor/stb
-APP_TITLE   := Seed7
-APP_AUTHOR  := Herbrax
+APP_TITLE   := Speed7
+APP_AUTHOR  := StormPrompt
 APP_VERSION := 1.0.0
 
 ARCH        := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
@@ -87,7 +87,7 @@ WEB_ASSETS := $(CURDIR)/include/web_assets.h
 MHD_LIB    := $(CURDIR)/.deps/switch/lib/libmicrohttpd.a
 FONTS_DATA := $(CURDIR)/source/fonts_data.c
 PRELOAD_DATA := $(CURDIR)/source/preload_data.c
-PRELOAD_SRC  := $(CURDIR)/payloads/CIV7-RemoteJSLoader.Seed7 $(CURDIR)/payloads/CIV7-Reach-Chat-Input.Seed7 $(CURDIR)/payloads/Seedsow-KaiHEN-Artemis-20261128.Seed7 $(CURDIR)/payloads/CIV7-RemoteJs-tutorial.md $(CURDIR)/payloads/Seedsow-Artemis-Tutorial.md $(CURDIR)/payloads/90dns-tutorial.md $(CURDIR)/payloads/CIV7-CivSwitch-tutorial.md $(CURDIR)/payloads/CIV7-RemoteJSLoader-persist.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-persist-20261201.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-persist-20261128.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-start-20261201.Seed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-start-20261128.Seed7
+PRELOAD_SRC  := $(CURDIR)/payloads/CIV7-RemoteJSLoader.Speed7 $(CURDIR)/payloads/CIV7-Reach-Chat-Input.Speed7 $(CURDIR)/payloads/Seedsow-KaiHEN-Artemis-20261128.Speed7 $(CURDIR)/payloads/CIV7-RemoteJs-tutorial.md $(CURDIR)/payloads/Seedsow-Artemis-Tutorial.md $(CURDIR)/payloads/90dns-tutorial.md $(CURDIR)/payloads/CIV7-CivSwitch-tutorial.md $(CURDIR)/payloads/CIV7-RemoteJSLoader-persist.Speed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-persist-20261201.Speed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-persist-20261128.Speed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-start-20261201.Speed7 $(CURDIR)/payloads/CIV7-civswitch-kaihen-start-20261128.Speed7
 
 all: $(BUILD)
 
@@ -110,10 +110,10 @@ $(BUILD): deps
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 
 dist: $(BUILD)
-	@rm -rf dist/switch/Seed7
-	@mkdir -p dist/switch/Seed7
+	@rm -rf dist/switch/Speed7
+	@mkdir -p dist/switch/Speed7
 	@cp $(TARGET).nro dist/switch/
-	@cp payloads/*.Seed7 dist/switch/Seed7/
+	@cp payloads/*.Speed7 dist/switch/Speed7/
 	@echo "SD layout ready in dist/switch"
 
 clean:

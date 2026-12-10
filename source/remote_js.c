@@ -43,7 +43,9 @@
 #include <switch.h>
 
 #include "app.h"
+#include "local_ap.h"
 #include "seed7.h"
+#include "settings.h"
 
 #ifndef PATH_MAX
 #define PATH_MAX 1024
@@ -805,6 +807,7 @@ static void *send_worker(void *argp) {
 /* ------------------------------------------------------------------------- */
 
 static bool scan_local_ip_mask(u32 *ip, u32 *mask) {
+    if (local_ap_ip_mask(ip, mask)) return true;
     u32 gw = 0, d1 = 0, d2 = 0;
     if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(ip, mask, &gw, &d1, &d2)) && *ip && *mask)
         return true;
@@ -843,7 +846,26 @@ static void *scan_worker(void *argp) {
     if (cnt > 1024) { mh = 0xFFFFFF00u; cnt = 256; }
     u32 net = lh & mh;
     u32 cand[1024]; unsigned n = 0;
-    for (u32 off = 1; off < cnt - 1; off++) { u32 c = net + off; if (c != lh) cand[n++] = htonl(c); }
+    if (local_ap_active()) {
+        int cc = local_ap_client_count();
+        for (int ci = 0; ci < cc && n < 1024; ci++) {
+            struct in_addr ca;
+            char cip[24];
+            if (local_ap_client_ip_at(ci, cip, sizeof(cip)) && inet_pton(AF_INET, cip, &ca) == 1 && ca.s_addr != ip)
+                cand[n++] = ca.s_addr;
+        }
+    }
+    unsigned priority_n = n;
+    if (!(local_ap_active() && priority_n > 0)) {
+        for (u32 off = 1; off < cnt - 1 && n < 1024; off++) {
+            u32 c = net + off;
+            if (c == lh) continue;
+            u32 cn = htonl(c);
+            bool dup = false;
+            for (unsigned k = 0; k < priority_n; k++) { if (cand[k] == cn) { dup = true; break; } }
+            if (!dup) cand[n++] = cn;
+        }
+    }
 
     pthread_mutex_lock(&g_lock);
     g_loader_count = 0;
@@ -989,6 +1011,7 @@ void remote_js_send(const char *filename) {
     g_cancel = false;
     set_status_locked(RJS_SENDING, "Preparing...");
     pthread_mutex_unlock(&g_lock);
+    settings_save_last_js(filename);
 
     SendArgs *a = malloc(sizeof(*a));
     if (!a) {
@@ -1162,6 +1185,120 @@ static bool seed7_is_js_fast(const char *path) {
     return false;
 }
 
+bool remote_js_desc(const char *filename, char *out, size_t outsz) {
+    if (!filename || !*filename || !out || outsz < 2) return false;
+    out[0] = '\0';
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof(path), "%s/%s", SEED7_DIR, filename) >= (int)sizeof(path))
+        return false;
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+
+    if (has_js_suffix(filename)) {
+        char line[512];
+        for (int ln = 0; ln < 8 && fgets(line, sizeof(line), f); ln++) {
+            char *p = line;
+            if (ln == 0 && (unsigned char)p[0] == 0xEF &&
+                (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;
+            while (*p == ' ' || *p == '\t') p++;
+            if (p[0] == '/' && p[1] == '/') {
+                p += 2;
+                while (*p == ' ' || *p == '\t') p++;
+                if (strncasecmp(p, "@desc", 5) == 0 &&
+                    (p[5] == ' ' || p[5] == '\t' || p[5] == ':')) {
+                    p += 5;
+                    while (*p == ' ' || *p == '\t' || *p == ':') p++;
+                    char *e = p + strlen(p);
+                    while (e > p && (e[-1] == '\r' || e[-1] == '\n' || e[-1] == ' ' || e[-1] == '\t'))
+                        *--e = '\0';
+                    if (*p) {
+                        snprintf(out, outsz, "%s", p);
+                        fclose(f);
+                        return true;
+                    }
+                }
+            }
+        }
+        fclose(f);
+        return false;
+    }
+
+    char line[512];
+    if (fgets(line, sizeof(line), f)) {
+        char *d = strcasestr(line, "desc:\"");
+        if (d) {
+            d += 6;
+            char *end = strchr(d, '"');
+            if (end && end > d) {
+                size_t len = (size_t)(end - d);
+                if (len >= outsz) len = outsz - 1;
+                memcpy(out, d, len);
+                out[len] = '\0';
+                fclose(f);
+                return true;
+            }
+        }
+    }
+    fclose(f);
+    return false;
+}
+
+static int rjs_extract_date_key(const char *name) {
+    if (!name) return 0;
+    int best = 0;
+    for (const char *p = name; *p; p++) {
+        if (p[0] < '0' || p[0] > '9') continue;
+        if (p > name && p[-1] >= '0' && p[-1] <= '9') continue;
+        if (p[1] >= '0' && p[1] <= '9' && p[2] >= '0' && p[2] <= '9' && p[3] >= '0' && p[3] <= '9') {
+            int y = (p[0] - '0') * 1000 + (p[1] - '0') * 100 + (p[2] - '0') * 10 + (p[3] - '0');
+            if (y >= 2000 && y <= 2099) {
+                char sep = p[4];
+                if (sep == '.' || sep == '-' || sep == '_') {
+                    const char *q = p + 5;
+                    int m = 0, md = 0;
+                    while (*q >= '0' && *q <= '9' && md < 2) { m = m * 10 + (*q++ - '0'); md++; }
+                    if (md > 0 && m >= 1 && m <= 12 && *q == sep) {
+                        q++;
+                        int d = 0, dd = 0;
+                        while (*q >= '0' && *q <= '9' && dd < 2) { d = d * 10 + (*q++ - '0'); dd++; }
+                        if (dd > 0 && d >= 1 && d <= 31 && !(*q >= '0' && *q <= '9')) {
+                            int key = y * 10000 + m * 100 + d;
+                            if (key > best) best = key;
+                        }
+                    }
+                } else if (p[4] >= '0' && p[4] <= '9' && p[5] >= '0' && p[5] <= '9' &&
+                           p[6] >= '0' && p[6] <= '9' && p[7] >= '0' && p[7] <= '9' &&
+                           !(p[8] >= '0' && p[8] <= '9')) {
+                    int m = (p[4] - '0') * 10 + (p[5] - '0');
+                    int d = (p[6] - '0') * 10 + (p[7] - '0');
+                    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+                        int key = y * 10000 + m * 100 + d;
+                        if (key > best) best = key;
+                    }
+                }
+            }
+        }
+    }
+    return best;
+}
+
+static bool rjs_comes_after(const char *a, const char *b, const char *last_js) {
+    bool fa = settings_is_fav_js(a), fb = settings_is_fav_js(b);
+    if (fa != fb) return !fa;
+
+    int da = rjs_extract_date_key(a), db = rjs_extract_date_key(b);
+    if (da != db) return da < db;
+
+    bool pa = remote_js_is_persist(a), pb = remote_js_is_persist(b);
+    if (pa != pb) return !pa;
+
+    bool la = (last_js && last_js[0] && strcasecmp(a, last_js) == 0);
+    bool lb = (last_js && last_js[0] && strcasecmp(b, last_js) == 0);
+    if (la != lb) return !la;
+
+    return strcasecmp(a, b) > 0;
+}
+
 int remote_js_list(char out[][128], int max) {
     if (!out || max <= 0) return 0;
     DIR *d = opendir(SEED7_DIR);
@@ -1177,7 +1314,7 @@ int remote_js_list(char out[][128], int max) {
         bool seed7_js = false;
         if (!js) {
             const char *dot = strrchr(name, '.');
-            if (dot && strcasecmp(dot, ".seed7") == 0) {
+            if (dot && (strcasecmp(dot, ".speed7") == 0 || strcasecmp(dot, ".seed7") == 0)) {
                 char path[PATH_MAX];
                 if (snprintf(path, sizeof(path), "%s/%s", SEED7_DIR, name) < (int)sizeof(path)) {
                     struct stat st;
@@ -1195,9 +1332,12 @@ int remote_js_list(char out[][128], int max) {
     }
     closedir(d);
 
+    char last_js[128] = {0};
+    settings_load_last_js(last_js, sizeof(last_js));
+
     for (int i = 0; i < n - 1; i++) {
         for (int j = i + 1; j < n; j++) {
-            if (strcasecmp(out[i], out[j]) > 0) {
+            if (rjs_comes_after(out[i], out[j], last_js)) {
                 char tmp[128];
                 memcpy(tmp, out[i], 128);
                 memcpy(out[i], out[j], 128);

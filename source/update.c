@@ -45,7 +45,7 @@ static void parse_self(const char *argv) {
 void update_init(const char *argv) {
     parse_self(argv);
     if (!g_self[0]) {
-        snprintf(g_self, sizeof(g_self), "sdmc:/switch/seed7.nro");
+        snprintf(g_self, sizeof(g_self), "sdmc:/switch/speed7.nro");
         if (!path_exists(g_self)) g_self[0] = '\0';
     }
     if (!g_self[0]) return;
@@ -55,8 +55,8 @@ void update_init(const char *argv) {
     size_t len = strlen(g_self), dir = 0;
     for (size_t i = 0; i < len; i++)
         if (g_self[i] == '/') dir = i + 1;
-    snprintf(g_target, sizeof(g_target), "%.*sseed7.nro", (int)dir, g_self);
-    snprintf(g_new, sizeof(g_new), "%.*sseed7.new.nro", (int)dir, g_self);
+    snprintf(g_target, sizeof(g_target), "%.*sspeed7.nro", (int)dir, g_self);
+    snprintf(g_new, sizeof(g_new), "%.*sspeed7.new.nro", (int)dir, g_self);
     update_cleanup();
 }
 

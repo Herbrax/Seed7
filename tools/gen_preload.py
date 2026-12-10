@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""Embed the default Seed7 payloads and save installer into the NRO."""
+"""Embed the default Speed7 payloads and save installer into the NRO."""
 
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = [
-    ("seed7_preload_remote_js", "CIV7-RemoteJSLoader.Seed7"),
-    ("seed7_preload_reach_chat", "CIV7-Reach-Chat-Input.Seed7"),
-    ("seed7_preload_seedsow_artemis", "Seedsow-KaiHEN-Artemis-20261128.Seed7"),
+    ("seed7_preload_remote_js", "CIV7-RemoteJSLoader.Speed7"),
+    ("seed7_preload_reach_chat", "CIV7-Reach-Chat-Input.Speed7"),
+    ("seed7_preload_seedsow_artemis", "Seedsow-KaiHEN-Artemis-20261128.Speed7"),
     ("seed7_preload_doc_remotejs", "CIV7-RemoteJs-tutorial.md"),
     ("seed7_preload_doc_artemis", "Seedsow-Artemis-Tutorial.md"),
     ("seed7_preload_doc_90dns", "90dns-tutorial.md"),
     ("seed7_preload_doc_civswitch", "CIV7-CivSwitch-tutorial.md"),
-    ("seed7_preload_rjs_persist", "CIV7-RemoteJSLoader-persist.Seed7"),
-    ("seed7_preload_kaihen_persist_20261201", "CIV7-civswitch-kaihen-persist-20261201.Seed7"),
-    ("seed7_preload_kaihen_persist_20261128", "CIV7-civswitch-kaihen-persist-20261128.Seed7"),
-    ("seed7_preload_kaihen_start_20261201", "CIV7-civswitch-kaihen-start-20261201.Seed7"),
-    ("seed7_preload_kaihen_start_20261128", "CIV7-civswitch-kaihen-start-20261128.Seed7"),
+    ("seed7_preload_rjs_persist", "CIV7-RemoteJSLoader-persist.Speed7"),
+    ("seed7_preload_kaihen_persist_20261201", "CIV7-civswitch-kaihen-persist-20261201.Speed7"),
+    ("seed7_preload_kaihen_persist_20261128", "CIV7-civswitch-kaihen-persist-20261128.Speed7"),
+    ("seed7_preload_kaihen_start_20261201", "CIV7-civswitch-kaihen-start-20261201.Speed7"),
+    ("seed7_preload_kaihen_start_20261128", "CIV7-civswitch-kaihen-start-20261128.Speed7"),
 ]
 
 

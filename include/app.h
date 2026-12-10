@@ -3,8 +3,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#define SEED7_DIR "sdmc:/switch/Seed7"
-#define SEED7_DEFAULT_FILE "RemoteJSLoader.Seed7"
+#define SEED7_DIR "sdmc:/switch/Speed7"
+#define SEED7_DEFAULT_FILE "CIV7-RemoteJSLoader.Speed7"
 
 typedef struct {
     bool running;

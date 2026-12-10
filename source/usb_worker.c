@@ -155,8 +155,8 @@ static void run_payload(const char *name) {
 
 static void *worker(void *arg) {
     (void)arg;
-    rename("sdmc:/switch/Seed7/run.log", "sdmc:/switch/Seed7/run-prev.log");
-    g_runlog = fopen("sdmc:/switch/Seed7/run.log", "w");
+    rename("sdmc:/switch/Speed7/run.log", "sdmc:/switch/Speed7/run-prev.log");
+    g_runlog = fopen("sdmc:/switch/Speed7/run.log", "w");
     run_log("worker start");
     uint64_t last_usb_poll = 0;
     while (!g_stop) {

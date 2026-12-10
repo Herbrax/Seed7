@@ -30,6 +30,8 @@ void ldn_route_send_test(void);
 void ldn_route_send_chat(const char *text);        /* send one chat line (typed) */
 void ldn_route_stop(void);          /* blocking teardown (exit/boot/web API) */
 void ldn_route_stop_async(void);    /* same teardown on a worker; UI stays live */
+void ldn_route_leave_lobby_async(void); /* leave lobby but keep scan list for step 2 */
+void ldn_route_clear_scan(void);    /* drop scan results to return to step 1 */
 bool ldn_route_stopping(void);      /* async teardown still running */
 void ldn_route_start(void);
 void ldn_route_shutdown(void);

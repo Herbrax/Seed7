@@ -433,9 +433,9 @@ static enum MHD_Result api_log(struct MHD_Connection *conn) {
     if (which && !strcmp(which, "run")) {
         dbg_snapshot_run(text, sizeof(text));
     } else if (which && (!strcmp(which, "exit") || !strcmp(which, "usbprev") || !strcmp(which, "runprev"))) {
-        const char *path = "sdmc:/switch/Seed7/exit.log";
-        if (!strcmp(which, "usbprev")) path = "sdmc:/switch/Seed7/usb-prev.log";
-        else if (!strcmp(which, "runprev")) path = "sdmc:/switch/Seed7/run-prev.log";
+        const char *path = "sdmc:/switch/Speed7/exit.log";
+        if (!strcmp(which, "usbprev")) path = "sdmc:/switch/Speed7/usb-prev.log";
+        else if (!strcmp(which, "runprev")) path = "sdmc:/switch/Speed7/run-prev.log";
         read_text_file(path, text, sizeof(text), NULL);
     } else {
         which = "usb";

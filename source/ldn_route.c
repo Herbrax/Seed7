@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.h"
+#include "local_ap.h"
 #include "seed7.h"
 #include "httpd.h"
 #include "settings.h"
@@ -93,7 +94,7 @@ static void logf_(const char *fmt, ...) {
         }
     }
     pthread_mutex_unlock(&g_lock);
-    FILE *f = fopen("sdmc:/switch/Seed7/ldn.log", "a");
+    FILE *f = fopen("sdmc:/switch/Speed7/ldn.log", "a");
     if (f) {
         va_list file_args;
         va_start(file_args, fmt);
@@ -543,11 +544,22 @@ static bool lobby_run(Lobby *l, int sock, u32 host_ip) {
 
     u64 start = mono_ms();
     u64 next_attempt = start;
+    u64 next_state_chk = start + 500;
     int attempts = 0;
     u8 pkt[MAXPKT];
+    bool host_lost = false;
 
     while (mono_ms() - start < 300000 && !g_stop) {
         u64 now = mono_ms();
+        if (now >= next_state_chk) {
+            next_state_chk = now + 400;
+            LdnState st = 0;
+            if (R_SUCCEEDED(ldnGetState(&st)) && st != LdnState_StationConnected) {
+                logf_("LDN: link dropped (state=%d)", (int)st);
+                host_lost = true;
+                break;
+            }
+        }
         if (!l->joined && attempts < 3 && now >= next_attempt) {
             attempts++;
             g_join_attempt = attempts;
@@ -651,7 +663,17 @@ static bool lobby_run(Lobby *l, int sock, u32 host_ip) {
             l->t.last_v = mono_ms();
         }
     }
+    bool was_injecting = g_injecting;
     g_injecting = false;
+    if (host_lost && !g_stop) {
+        if (!g_loader_sent || was_injecting) {
+            snprintf(g_join_error, sizeof(g_join_error), "Lobby closed by Switch 2");
+            g_join_failed = true;
+            g_loader_sent = false;
+        }
+        set_status("LDN: lobby closed by Switch 2");
+        return (!was_injecting && g_loader_sent);
+    }
     if (!l->joined && !g_stop) {
         snprintf(g_join_error, sizeof(g_join_error), "The host didn't answer");
         g_join_failed = true;
@@ -772,6 +794,7 @@ static bool refuse_while_stopping(void) {
 int ldn_route_scan(void) {
     if (refuse_while_stopping()) return 0;
     if (g_active || g_scanning) return g_net_count;
+    local_ap_stop();
     httpd_stop();
     if (!g_ldn_inited) {
         Result irc = ldn_route_init();
@@ -799,6 +822,7 @@ void ldn_route_scan_async(void) {
     if (g_active || g_scanning) return;
     g_join_failed = false;
     g_join_error[0] = '\0';
+    local_ap_stop();
     httpd_stop();
     if (!g_ldn_inited) {
         Result irc = ldn_route_init();
@@ -1025,6 +1049,8 @@ cleanup:;
     ldnDisconnect();
     ldnCloseStation();
     g_connected = false;
+    g_joined = false;
+    g_injecting = false;
     g_station_open = false;
     g_send_requested = false;
     g_send_test = false;
@@ -1033,7 +1059,7 @@ cleanup:;
     char ip[64];
     local_ip(ip, sizeof(ip));
     app_set_ip(ip);
-    if (!stop_requested && !httpd_running()) httpd_start(settings_load_port());
+    if (!stop_requested && strcmp(ip, "unknown") != 0 && !httpd_running()) httpd_start(settings_load_port());
     free(a);
     return NULL;
 }
@@ -1065,11 +1091,7 @@ static void *status_thread(void *arg) {
 Result ldn_route_init(void) {
     char net_ip[64];
     local_ip(net_ip, sizeof(net_ip));
-    if (strcmp(net_ip, "unknown") == 0) {
-        logf_("LDN: no network IP; skipping ldnInitialize");
-        set_status("LDN: connect same Wi-Fi/LAN as Switch 2, then relaunch");
-        return MAKERESULT(Module_Libnx, LibnxError_NotInitialized);
-    }
+    logf_("LDN: local network IP=%s (not required for LDN)", net_ip);
     // Applet type is logged for diagnosis only. LDN does NOT require
     // application mode -- civswitch-ldn-nx runs it fine from the album
     // (applet mode), which also avoids the hold-R-over-Civ7 nacp dance. Do
@@ -1171,9 +1193,14 @@ static void reap_stopper(void) {
     pthread_mutex_unlock(&g_stopper_lock);
 }
 
+static volatile bool g_leave_keep_scan;
+
 bool ldn_route_stopping(void) { return g_stopping; }
 
 void ldn_route_stop_async(void) {
+    g_loader_sent = false;
+    g_joined = false;
+    g_injecting = false;
     pthread_mutex_lock(&g_stopper_lock);
     if (g_stopping) { pthread_mutex_unlock(&g_stopper_lock); return; }  /* already going down */
     if (g_stopper_valid) {   /* previous one finished: join it (instant) */
@@ -1203,19 +1230,33 @@ void ldn_route_stop_async(void) {
 
 void ldn_route_stop(void) {
     reap_stopper();  /* an async stop may be in flight: let it finish first */
+    g_leave_keep_scan = false;
     ldn_teardown();
 }
 
+void ldn_route_leave_lobby_async(void) {
+    g_leave_keep_scan = true;
+    ldn_route_stop_async();
+}
+
+void ldn_route_clear_scan(void) {
+    if (g_active || g_scanning || g_connected) return;
+    g_net_count = 0;
+    g_loader_sent = false;
+    g_joined = false;
+    g_join_failed = false;
+    g_join_error[0] = '\0';
+}
+
 static void ldn_teardown(void) {
+    bool keep_scan = g_leave_keep_scan;
+    g_leave_keep_scan = false;
     g_stop = true;
     g_send_requested = false;
     g_send_test = false;
-    logf_("LDN: stop requested");
+    logf_("LDN: %s requested", keep_scan ? "leave lobby" : "stop");
     close_lobby_socket();
     for (int i = 0; i < 150 && g_active; i++) svcSleepThread(20000000ull);
-    /* A scan may still be inside ldnScan(); let it finish, then JOIN it so the
-     * thread is fully gone before we ldnExit() -- never leave it detached and
-     * lingering into the next launch. */
     for (int i = 0; i < 150 && g_scanning; i++) svcSleepThread(20000000ull);
     if (g_scan_thread_valid) {
         pthread_join(g_scan_thread, NULL);
@@ -1229,26 +1270,36 @@ static void ldn_teardown(void) {
         ldnDisconnect();
         g_connected = false;
     }
-    if (g_station_open) {
-        ldnCloseStation();
-        g_station_open = false;
-    }
-    if (g_ldn_inited) {
-        ldnExit();
-        g_ldn_inited = false;
+    if (!keep_scan) {
+        if (g_station_open) {
+            ldnCloseStation();
+            g_station_open = false;
+        }
+        if (g_ldn_inited) {
+            ldnExit();
+            g_ldn_inited = false;
+        }
     }
     g_active = false;
     g_scanning = false;
     g_joined = false;
     g_injecting = false;
+    g_loader_sent = false;
+    g_chat_sent = 0;
+    g_chat_total = 0;
+    g_join_attempt = 0;
     g_join_failed = false;
     g_join_error[0] = '\0';
-    g_net_count = 0;
-    char ip[64];
-    local_ip(ip, sizeof(ip));
-    app_set_ip(ip);
-    if (!httpd_running()) httpd_start(settings_load_port());
-    set_status("LDN: stopped; Wi-Fi reconnecting");
+    if (!keep_scan) {
+        g_net_count = 0;
+        char ip[64];
+        local_ip(ip, sizeof(ip));
+        app_set_ip(ip);
+        if (strcmp(ip, "unknown") != 0 && !httpd_running()) httpd_start(settings_load_port());
+        set_status("LDN: stopped; Wi-Fi reconnecting");
+    } else {
+        set_status("LDN: left lobby");
+    }
 }
 
 bool ldn_route_active(void) {

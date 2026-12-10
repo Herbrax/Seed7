@@ -1,6 +1,6 @@
-# Seed7 — feature overview
+# Speed7 — feature overview
 
-Seed7 is a Switch 1 homebrew that drives a Switch 2. It presents itself as a
+Speed7 is a Switch 1 homebrew that drives a Switch 2. It presents itself as a
 USB HID **gamepad + keyboard** (RecurCiv composite) for typing and gamepad input,
 and also talks over Wi‑Fi to the Civ 7 and Seedsow exploitation stacks.
 
@@ -26,7 +26,7 @@ Tools row: **Scripts**, **Live input**, **Webapp**.
 
 ## Scripts (USB macros)
 
-Lists `.Seed7` files in `sdmc:/switch/Seed7/` and sends the selected
+Lists `.Speed7` files in `sdmc:/switch/Speed7/` and sends the selected
 one over USB HID.
 
 - Supports all USB‑deliverable modes: Text, Script, Civ7LDN/chat.
@@ -52,9 +52,9 @@ Real‑time keyboard/gamepad over USB.
 A local HTTP server (default port 4267, changeable in **Menu → Settings**) with a
 single minimal browser page:
 
-- **Upload `.Seed7`** — drag/drop or browse; only `.Seed7` is accepted; saved to
-  `/switch/Seed7/`.
-- **Update Seed7** — upload a new `seed7.nro`; the app closes and must
+- **Upload `.Speed7`** — drag/drop or browse; only `.Speed7` is accepted; saved to
+  `/switch/Speed7/`.
+- **Update Speed7** — upload a new `speed7.nro`; the app closes and must
   be reopened from hbmenu.
 - **Debug** — a button that shows `GET /api/debug`.
 
@@ -66,7 +66,7 @@ removed; the web page is an uploader only.
 Only these remain:
 
 - `GET /api/debug`
-- `POST /api/upload?name=<file.Seed7>` (raw body; `.Seed7` only)
+- `POST /api/upload?name=<file.Speed7>` (raw body; `.Speed7` only)
 - `POST /api/update` (raw `.nro` body)
 
 Everything else under `/api/` returns 404.
@@ -92,18 +92,18 @@ Sends JavaScript payloads over Wi‑Fi to a Switch 2 running the CivSwitch
 
 1. **Connect**: **Y** scans the LAN for loaders (a TCP connect probe on `:9026`)
    and lists them; **A** selects one; **+** types an IP (optionally `ip:port`).
-2. **Payload list**: **CIV 7 Payload** `.Seed7` files and plain `.js` files in
-   `sdmc:/switch/Seed7/`. **A** sends the selected payload.
+2. **Payload list**: **CIV 7 Payload** `.Speed7` files and plain `.js` files in
+   `sdmc:/switch/Speed7/`. **A** sends the selected payload.
 - The loader evaluates raw JavaScript per TCP connection: connect → write JS →
   half‑close → the console runs it and streams `log` back until it closes.
   `globalThis` survives between connections, so a multi‑step payload is sent as a
   sequence of messages in file order.
-- A CIV 7 Payload `.Seed7` is the text form of the CIVPAY1 `.payload` container:
+- A CIV 7 Payload `.Speed7` is the text form of the CIVPAY1 `.payload` container:
   `---PORT`/`---ASSET`/`---MSG` blocks, with `{{ASSET:name[@start+len]}}` tokens
-  expanded at send time (see `Seed7-FORMAT.md`).
-- The **persist** payloads (`CIV7-RemoteJSLoader-persist.Seed7`,
-  `civswitch-kaihen-persist-20261201.Seed7`,
-  `civswitch-kaihen-persist-20261128.Seed7`) write the Civ 7 save once; **A**
+  expanded at send time (see `Speed7-FORMAT.md`).
+- The **persist** payloads (`CIV7-RemoteJSLoader-persist.Speed7`,
+  `civswitch-kaihen-persist-20261201.Speed7`,
+  `civswitch-kaihen-persist-20261128.Speed7`) write the Civ 7 save once; **A**
   arms the write and a second **A** within 6 s confirms it.
 - Progress, status and a log tail are shown during a send.
 
@@ -116,8 +116,8 @@ Pushes `Artemis Payload` scripts to the Seedsow Artemis launcher over Wi‑Fi.
 1. **Connect**: **Y** scans the LAN for Artemis servers (`:8080/status` →
    `nora2hax/seedsow`) and lists them; **A** selects one; **+** types an IP
    (validated via `/status`).
-2. **Payload list**: `Artemis Payload` `.Seed7` files (e.g.
-   `Seedsow-KaiHEN-Artemis-20261128.Seed7`). **A** pushes the selected payload; a
+2. **Payload list**: `Artemis Payload` `.Speed7` files (e.g.
+   `Seedsow-KaiHEN-Artemis-20261128.Speed7`). **A** pushes the selected payload; a
    **Change loader** row returns to the connect stage.
 - Progress, current request and a log tail are shown. Payloads replay
   `PUT /save`, `DELETE /delete`, `POST /eval` in order.
@@ -134,7 +134,7 @@ Any USB feature started without a link shows a dismissible modal (tap anywhere o
 ## Payload preload & updates
 
 - The NRO embeds the shipped payloads and writes any missing ones into
-  `sdmc:/switch/Seed7/` on launch; legacy filenames are removed.
+  `sdmc:/switch/Speed7/` on launch; legacy filenames are removed.
 - **Menu → Settings** changes the web server port.
 - **Menu → About** shows project info.
 - Self‑update: point a browser at `POST /api/update` with a new `.nro` (the app

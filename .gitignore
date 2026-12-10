@@ -9,3 +9,14 @@ source/fonts_data.c
 include/web_assets.h
 source/preload_data.c
 include/preload_data.h
+
+# Speed7 build artifacts & temp backups
+speed7.nro
+speed7.elf
+speed7.nacp
+seed7.nro
+seed7.elf
+seed7.nacp
+dist/
+*.bak_*
+*.orig

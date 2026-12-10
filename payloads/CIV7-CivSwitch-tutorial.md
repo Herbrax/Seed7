@@ -1,7 +1,7 @@
-# Starting a Civ 7 local game for Seed7 (CivSwitch)
+# Starting a Civ 7 local game for Speed7 (CivSwitch)
 
 This is for the **Civ 7 – LDN Chat Injection** route. Civ 7 creates a
-**local-wireless (LDN)** lobby; Seed7 on the other console joins that lobby
+**local-wireless (LDN)** lobby; Speed7 on the other console joins that lobby
 and types the payload into Civ 7's chat. No router or 90DNS is needed for the
 join itself.
 
@@ -23,13 +23,13 @@ join itself.
 ## On the Switch 1 (tool) — join it
 
 1. Make sure the console's **wireless is on**.
-2. Launch Seed7 in **Applet mode** (or over Civ 7).
+2. Launch Speed7 in **Applet mode** (or over Civ 7).
 *If you open over another game, LDN won't work.*
 3. Open **Civ 7 – LDN Chat Injection**.
 4. **Scan** (it starts automatically). The list shows real lobbies in LDN.
 5. Select the lobby → **Join**. The host should see a player join.
 6. With the lobby joined, choose the payload — select
-   **`CIV7-RemoteJSLoader.Seed7`** and use **Inject loader** (or send a test chat
+   **`CIV7-RemoteJSLoader.Speed7`** and use **Inject loader** (or send a test chat
    first with **Y**).
 7. The lines are typed into the Civ 7 chat on the host; the host game then loads
    the RemoteJS loader.

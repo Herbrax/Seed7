@@ -59,7 +59,11 @@ void userAppInit(void) {
     appletSetAutoSleepDisabled(true);
 #if !defined(SEED7_MINTEST) && !defined(SEED7_NO_SOCKET)
     nifmInitialize(NifmServiceType_User);
-    socketInitialize(&s_socket_config);
+    SocketInitConfig sys_cfg = s_socket_config;
+    sys_cfg.bsd_service_type = BsdServiceType_System;
+    if (R_FAILED(socketInitialize(&sys_cfg))) {
+        socketInitialize(&s_socket_config);
+    }
 #endif
 }
 

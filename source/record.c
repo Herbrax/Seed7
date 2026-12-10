@@ -82,7 +82,7 @@ static void stop_locked(void) {
     g_active = false;
     char path[256];
     uint64_t stamp = g_start_ms;
-    snprintf(path, sizeof(path), "sdmc:/switch/Seed7/Recorded-%llu.Seed7",
+    snprintf(path, sizeof(path), "sdmc:/switch/Speed7/Recorded-%llu.Speed7",
              (unsigned long long)stamp);
     FILE *f = fopen(path, "w");
     if (f) {

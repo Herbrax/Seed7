@@ -63,3 +63,11 @@ added. Each linked project keeps its own licence — see [LICENSES.md](LICENSES.
 ---
 
 *Trademarks belong to their owners; this project is unofficial and unaffiliated.* See [DISCLAIMER.md](DISCLAIMER.md).
+
+---
+
+## Speed7 Fork
+
+**Speed7** is an LLM-assisted fork of [Herbrax/Seed7](https://github.com/Herbrax/Seed7) by **StormPrompt**, focused on getting from Stock Switch 2 to kaiHEN as fast as possible.
+
+Just a cherry on top of other people's incredible work.

@@ -1,12 +1,12 @@
-# The `.Seed7` file format
+# The `.Speed7` file format
 
-A `.Seed7` file is a small text container that tells **Seed7** what to do. It is
+A `.Speed7` file is a small text container that tells **Speed7** what to do. It is
 not Lua, JavaScript or a binary: it is a header plus a body of instructions or
 payload text. The app reads the header to pick a *mode*, then interprets the body.
 
 - **Encoding:** UTF-8. A UTF-8 BOM is tolerated. CRLF and LF both work.
 - **Maximum size:** 4 MiB (`SEED7_MAX_BYTES`).
-- **Extension:** `.Seed7` (case-insensitive).
+- **Extension:** `.Speed7` (case-insensitive).
 
 ---
 
@@ -36,7 +36,7 @@ a body whose first line starts with `@` is a **Script**, otherwise **Text**.
 
 ### Optional `---POPUP` confirmation
 
-A `.Seed7` may open its body with a `---POPUP` / `---ENDPOPUP` block. When
+A `.Speed7` may open its body with a `---POPUP` / `---ENDPOPUP` block. When
 present, launching the file first shows its text in a modal; **A** confirms and
 runs the payload, **B** cancels. The block is stripped before any mode handler
 sees the body, so it works for every type (Text, Script, Civ7LDN, CIV 7 Payload,
@@ -86,7 +86,7 @@ Each non-empty body line is typed as text and **Enter** is pressed after it.
 ```text
 Hello - Text
 ---BEGIN---
-hello from Seed7
+hello from Speed7
 second line works
 ---END---
 ```
@@ -240,7 +240,7 @@ selected with `{{ASSET:name@start+len}}` (offsets in base64 characters); omit
 `+len` to stream to the end. This mirrors the chunked upload used by the
 upstream installers.
 
-A plain `.js` file in `Seed7/` is treated as a single raw message (no assets).
+A plain `.js` file in `Speed7/` is treated as a single raw message (no assets).
 
 > `tools/mkseed7.py` packs/inspects these files and converts a CIVPAY1
 > `.payload` with `--from-payload`. `tools/payload2seed7.py` is an alias for the
@@ -253,20 +253,20 @@ A plain `.js` file in `Seed7/` is treated as a single raw message (no assets).
 All payloads live beside the app:
 
 ```text
-sdmc:/switch/seed7.nro
-sdmc:/switch/Seed7/
-    CIV7-RemoteJSLoader.Seed7
-    CIV7-Reach-Chat-Input.Seed7
-    Seedsow-KaiHEN-Artemis-20261128.Seed7
-    CIV7-RemoteJSLoader-persist.Seed7
-    civswitch-kaihen-persist-20261201.Seed7
-    civswitch-kaihen-persist-20261128.Seed7
-    civswitch-kaihen-start-20261201.Seed7
-    civswitch-kaihen-start-20261128.Seed7
+sdmc:/switch/speed7.nro
+sdmc:/switch/Speed7/
+    CIV7-RemoteJSLoader.Speed7
+    CIV7-Reach-Chat-Input.Speed7
+    Seedsow-KaiHEN-Artemis-20261128.Speed7
+    CIV7-RemoteJSLoader-persist.Speed7
+    civswitch-kaihen-persist-20261201.Speed7
+    civswitch-kaihen-persist-20261128.Speed7
+    civswitch-kaihen-start-20261201.Speed7
+    civswitch-kaihen-start-20261128.Speed7
 ```
 
 On first launch the app writes any missing shipped payloads into
-`Seed7/`. The web app uploads **only `.Seed7`**; the `.nro` self‑update uses
+`Speed7/`. The web app uploads **only `.Speed7`**; the `.nro` self‑update uses
 `POST /api/update`.
 
 > Security: the Artemis launcher's `POST /eval` runs Lua with no authentication.
