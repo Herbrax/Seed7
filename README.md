@@ -24,7 +24,7 @@
 
 **Switch 1 (Sender)**
 * Atmosphère CFW and Homebrew Menu (`hbmenu`).
-* Launch **Speed7** in **Applet Mode** (Album) or over **Civilization VII** (required for Local Wireless / LDN).
+* Launch **Speed7** in **Applet Mode** (Album).
 
 **Switch 2 (Target — Speed7 / kaiHEN Workflow)**
 * **Firmware 23.0.1** (required for the bundled `20261201` kaiHEN chain; Speed7 itself is only the Switch 1 sender, while the actual firmware requirement is set by the kaiHEN payload and matching Switch 2 SD Express files).
